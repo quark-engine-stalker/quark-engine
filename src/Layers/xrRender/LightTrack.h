@@ -31,6 +31,11 @@ public:
 		collide::ray_cache cache; //
 		float test; // note range: (-1[no]..1[yes])
 		float energy; //
+
+		Item(u32 frame, light* source)
+			: frame_touched(frame), source(source), test(0.f), energy(0.f)
+		{
+		}
 	};
 
 	struct Light

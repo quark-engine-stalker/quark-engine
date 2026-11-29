@@ -9,6 +9,8 @@
 #include "../xrRender/QueryHelper.h"
 #include "../../xrCore/profiler.h"
 
+int ps_r4_geometry_overdraw = 0;
+
 extern int ps_r__static_multifrustum;
 extern int ps_r__visibility_submission;
 extern int ps_r__forward_visibility_reuse;
@@ -457,6 +459,7 @@ void CRender::Render()
 	}
 
 	upscaler::scene_begin(); // ends in phase_combine before the post-process
+	const bool draw_overdraw = !Device.m_SecondViewport.IsSVPFrame() && geometry_overdraw::begin(ps_r4_geometry_overdraw != 0);
 
 	//.	VERIFY					(g_pGameLevel && g_pGameLevel->pHUD);
 
@@ -465,6 +468,7 @@ void CRender::Render()
 	Fcolor sun_color = ((light*)Lights.sun_adapted._get())->color;
 	BOOL bSUN = ps_r2_ls_flags.test(R2FLAG_SUN) && (u_diffuse2s(sun_color.r, sun_color.g, sun_color.b)>EPS) && !strstr(Core.Params, "-r4_dev");
 	if (o.sunstatic) bSUN = FALSE;
+	const bool legacy_sun = ps_r2_ls_flags_ext.is(R2FLAGEXT_SUN_OLD);
 	// Msg						("sstatic: %s, sun: %s",o.sunstatic?;"true":"false", bSUN?"true":"false");
 
 	SFrameDetailParts scene_parts(fsRenderScene, nullptr); // between the stages
@@ -553,7 +557,7 @@ void CRender::Render()
 
 		Device.Statistic->RenderCALC.Begin();
 		r_pmask(true, false, true); // enable priority "0",+ capture wmarks
-		if (bSUN) set_Recorder(&main_coarse_structure);
+		if (bSUN && legacy_sun) set_Recorder(&main_coarse_structure);
 		else set_Recorder(NULL);
 		phase = PHASE_NORMAL;
 		render_main(Device.mFullTransform, true);
@@ -567,7 +571,7 @@ void CRender::Render()
 	// The sun's cascades and portal traversals now, the walk of their static casters on a worker while the scene
 	// is drawn (render_sun_cascades() joins it).
 	scene_parts.next("sun cascades start");
-	if (bSUN && !ps_r2_ls_flags_ext.is(R2FLAGEXT_SUN_OLD))
+	if (bSUN && !legacy_sun)
 		start_sun_cascades();
 	scene_parts.next("motion vectors and terrain prepass");
 
@@ -628,6 +632,7 @@ void CRender::Render()
 			geom_parts.next("HUD: weapon and hands");
 			r_dsgraph_render_hud();
 		}
+		geometry_overdraw::capture = draw_overdraw;
 		{
 			geom_parts.next("level and objects");
 			r_dsgraph_render_graph(0);
@@ -648,6 +653,7 @@ void CRender::Render()
 			r_dsgraph_render_landscape(1, true);
 		}
 		{
+			geometry_overdraw::capture = false;
 			geom_parts.next("scene end");
 			Target->phase_scene_end();
 		}
@@ -664,7 +670,9 @@ void CRender::Render()
 		{
 
 			geom_parts.next("level and objects");
+			geometry_overdraw::capture = draw_overdraw;
 			r_dsgraph_render_graph(0);
+			geometry_overdraw::capture = false;
 		}
 		{
 
@@ -769,6 +777,7 @@ void CRender::Render()
 		Target->phase_scene_begin();
 		geom_parts.next("HUD: weapon and hands");
 		r_dsgraph_render_hud();
+		geometry_overdraw::capture = draw_overdraw;
 		geom_parts.next("distant models (LOD)");
 		r_dsgraph_render_lods(true, true);
 		if (Details)
@@ -779,6 +788,7 @@ void CRender::Render()
 		}
 		geom_parts.next("terrain");
 		if (ps_r2_ls_flags.test(R2FLAG_TERRAIN_PREPASS)) r_dsgraph_render_landscape(1, true);
+		geometry_overdraw::capture = false;
 		geom_parts.next("scene end");
 		Target->phase_scene_end();
 		geom_parts.next(nullptr);
@@ -894,7 +904,7 @@ void CRender::Render()
 		PIX_EVENT(DEFER_SUN);
 		SFrameScope stats_scope(fsRendSun);
 		RImplementation.stats.l_visible ++;
-		if (!ps_r2_ls_flags_ext.is(R2FLAGEXT_SUN_OLD))
+		if (!legacy_sun)
 			render_sun_cascades();
 		else
 		{
@@ -971,6 +981,9 @@ void CRender::Render()
 		Target->phase_combine();
 		upscaler::scene_finish();
 	}
+
+	if (draw_overdraw)
+		geometry_overdraw::present();
 
 	if (Details)
 		Details->details_clear();

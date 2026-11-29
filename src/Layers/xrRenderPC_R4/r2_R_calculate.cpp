@@ -2,8 +2,6 @@
 #include "../../xrEngine/customhud.h"
 #include "../../xrEngine/frame_stats.h"
 
-float g_fSCREEN;
-
 extern float r_dtex_range;
 extern float r_ssaDISCARD;
 extern float r_ssaDONTSORT;
@@ -17,9 +15,8 @@ void CRender::Calculate()
 	PROF_EVENT();
 	r_dsgraph_begin_frame(Device.dwFrame);
 	// Transfer to global space to avoid deep pointer access
-	IRender_Target* T = getTarget();
-	float fov_factor = _sqr(90.f / Device.fFOV);
-	g_fSCREEN = float(T->get_width() * T->get_height()) * fov_factor * (EPS_S + ps_r__LOD);
+	// Geometry visibility follows the output size, regardless of the last render target or upscaler mode.
+	const float g_fSCREEN = r_ssa_screen_factor(Device.dwWidth, Device.dwHeight, Device.fFOV);
 	r_ssaDISCARD = _sqr(ps_r__ssaDISCARD) / g_fSCREEN;
 	r_ssaDONTSORT = _sqr(ps_r__ssaDONTSORT / 3) / g_fSCREEN;
 	r_ssaLOD_A = _sqr(ps_r2_ssaLOD_A / 3) / g_fSCREEN;

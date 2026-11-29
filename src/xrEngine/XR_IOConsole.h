@@ -156,6 +156,7 @@ public:
 
 	void Execute(LPCSTR cmd);
 	void ExecuteScript(LPCSTR str);
+	void LoadUserConfig();
 	void ExecuteCommand(LPCSTR cmd, bool record_cmd = true);
 	void SelectCommand();
 

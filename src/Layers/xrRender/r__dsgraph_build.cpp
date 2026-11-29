@@ -142,17 +142,18 @@ ICF u32 stable_visual_position_hash(const Fvector& position)
 
 ICF bool keep_static_by_ssa_gradient(float ssa, const Fvector& position)
 {
-	if (ssa <= r_ssaDISCARD)
-		return false;
+	if (ssa > r_ssaDISCARD)
+		return true;
 
 	if (!ps_r__ssaDISCARD_gradient || ps_r__ssaDISCARD_fade_k <= 1.f)
-		return true;
+		return false;
 
-	const float fade_start = r_ssaDISCARD * ps_r__ssaDISCARD_fade_k;
-	if (ssa >= fade_start || fade_start <= r_ssaDISCARD + EPS)
-		return true;
+	// Fade below the regular cutoff so the gradient never removes a visual Monolith would draw.
+	const float discard = r_ssaDISCARD / ps_r__ssaDISCARD_fade_k;
+	if (ssa <= discard)
+		return false;
 
-	const float survival = clampr((ssa - r_ssaDISCARD) / (fade_start - r_ssaDISCARD), 0.f, 1.f);
+	const float survival = clampr((ssa - discard) / (r_ssaDISCARD - discard), 0.f, 1.f);
 	const float threshold = powf(survival, ps_r__ssaDISCARD_exp);
 	const float sample = stable_visual_position_hash(position) * (1.f / 4294967296.f);
 	return sample <= threshold;
@@ -893,12 +894,20 @@ void CRender::add_leafs_Dynamic(dxRender_Visual* pVisual)
 
 static bool forward_content(dxRender_Visual* pVisual);
 
+// Test large level branches against the current camera before walking their children.
+static BOOL visible_level_static(CHOM& hom, dxRender_Visual& visual, bool opaque_view)
+{
+	const bool group = opaque_view && visual.Type == MT_HIERRARHY &&
+		static_cast<const FHierrarhyVisual&>(visual).children.size() >= 8;
+	return hom.visible(visual.vis, opaque_view, group);
+}
+
 void CRender::add_leafs_Static(dxRender_Visual* pVisual)
 {
 	if (phase == PHASE_NORMAL && !pmask[0] && !forward_content(pVisual))
 		return;
 
-	if (!HOM.visible(pVisual->vis))
+	if (!visible_level_static(HOM, *pVisual, phase == PHASE_NORMAL && pmask[0]))
 		return;
 
 	Flags16& flags = pVisual->dcast_RenderVisual()->flags;
@@ -1167,7 +1176,7 @@ void CRender::add_Static(dxRender_Visual* pVisual, u32 planes)
 	if (VIS == fcvNone)
 		return;
 
-	if (!HOM.visible(vis))
+	if (!visible_level_static(HOM, *pVisual, phase == PHASE_NORMAL && pmask[0]))
 		return;
 
 	// If we get here visual is visible or partially visible
@@ -1313,7 +1322,7 @@ void CRender::record_Static(dxRender_Visual* pVisual, const CFrustum& view, u32 
 	if (VIS == fcvNone)
 		return;
 
-	if (!HOM.visible(vis))
+	if (!visible_level_static(HOM, *pVisual, phase == PHASE_NORMAL && pmask[0]))
 		return;
 
 	switch (pVisual->Type)
@@ -1349,7 +1358,7 @@ void CRender::record_Static(dxRender_Visual* pVisual, const CFrustum& view, u32 
 
 void CRender::record_leafs_Static(dxRender_Visual* pVisual, const CFrustum& view, xr_vector<StaticOp>& out)
 {
-	if (!HOM.visible(pVisual->vis))
+	if (!visible_level_static(HOM, *pVisual, phase == PHASE_NORMAL && pmask[0]))
 		return;
 
 	Flags16& flags = pVisual->dcast_RenderVisual()->flags;
@@ -1435,7 +1444,7 @@ void CRender::replay_Static(const xr_vector<StaticOp>& ops)
 
 // The checks of add_Static()/add_leafs_Static() for the hierarchies above the work items, in their order, on this
 // thread; under them record_Static() runs on the workers. Every visual is tested by one thread only, so the HOM
-// results (a hidden visual tested twice in a frame passes the second time) and the replayed order are those of
+// results and the replayed order are those of
 // add_Static. Static visuals: the transform does not enter IsValuableToRender.
 void CRender::expand_main_static(dxRender_Visual* pVisual, const CFrustum& view, u32 planes, bool leafs, u32 depth)
 {
@@ -1452,7 +1461,7 @@ void CRender::expand_main_static(dxRender_Visual* pVisual, const CFrustum& view,
 	FHierrarhyVisual* hierarchy = (FHierrarhyVisual*)pVisual;
 	if (leafs)
 	{
-		if (!HOM.visible(pVisual->vis) || no_shadow || !valuable)
+		if (!visible_level_static(HOM, *pVisual, phase == PHASE_NORMAL && pmask[0]) || no_shadow || !valuable)
 			return;
 		for (IRenderVisual* child : hierarchy->children)
 			expand_main_static((dxRender_Visual*)child, view, 0, true, depth - 1);
@@ -1463,7 +1472,7 @@ void CRender::expand_main_static(dxRender_Visual* pVisual, const CFrustum& view,
 		return;
 	vis_data& vis = pVisual->vis;
 	const EFC_Visible VIS = view.testSAABB(vis.sphere.P, vis.sphere.R, vis.box.data(), planes);
-	if (VIS == fcvNone || !HOM.visible(vis))
+	if (VIS == fcvNone || !visible_level_static(HOM, *pVisual, phase == PHASE_NORMAL && pmask[0]))
 		return;
 	for (IRenderVisual* child : hierarchy->children)
 		expand_main_static((dxRender_Visual*)child, view, planes, VIS != fcvPartial, depth - 1);

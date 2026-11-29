@@ -33,8 +33,9 @@ namespace luabind { namespace detail
 	using lua_to_cpp_profile_begin_callback = void* (*)(lua_State* L, const char* owner_name, const char* function_name);
 	using lua_to_cpp_profile_end_callback = void (*)(void* context);
 
-	// Called before every protected call into Lua.
+	// Synchronize before reading the Lua stack or staging a call's function and arguments.
 	LUABIND_API void set_pcall_gate(void (*gate)(lua_State* L));
+	LUABIND_API void prepare_lua_call(lua_State* L);
 	// Called inside every catch(...) of a C++ function bound to Lua: with /EHa it also catches access
 	// violations, which become a Lua error ("Busy Hands"). where names the bound function.
 	LUABIND_API void set_caught_exception_callback(void (*callback)(const char* where));
@@ -106,6 +107,7 @@ namespace luabind { namespace detail
 		lua_State* const m_L;
 	};
 
+	// The caller must synchronize before preparing the stack.
 	LUABIND_API int pcall(lua_State *L, int nargs, int nresults);
 	LUABIND_API int resume_impl(lua_State *L, int nargs, int nresults);
 	// The calling thread runs Lua now (inside a pcall or resume): error records may walk the VM's stack.

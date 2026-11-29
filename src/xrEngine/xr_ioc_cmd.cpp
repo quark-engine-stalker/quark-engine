@@ -1027,8 +1027,7 @@ public:
 	void Execute(pcstr) override
 	{
 		Console->Hide();
-		if (!Device.imgui().is_mt_panel_shown() || !Device.imgui().is_input()) // opens, never closes
-			Device.imgui().ShowMTPanel();
+		Device.imgui().ShowMTPanel();
 	}
 	void Info(TInfo& I) override { xr_strcpy(I, "opens QUARK-PANEL, the engine's settings"); }
 };

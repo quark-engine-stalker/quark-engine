@@ -18,9 +18,14 @@ two modules will be linked.  Preserve this property!
 
 #ifdef _WIN32
 #include <io.h>
+#include <share.h>
+#define gif_close _close
+#define gif_fdopen _fdopen
 #else
 #include <sys/types.h>
 #include <unistd.h>
+#define gif_close close
+#define gif_fdopen fdopen
 #endif /* _WIN32 */
 #include <sys/stat.h>
 
@@ -63,15 +68,13 @@ GifFileType *EGifOpenFileName(const char *FileName, const bool TestExistence,
 	int FileHandle;
 	GifFileType *GifFile;
 
-	if (TestExistence) {
-		FileHandle = open(FileName, O_WRONLY | O_CREAT | O_EXCL,
-		                  S_IREAD | S_IWRITE);
-	} else {
-		FileHandle = open(FileName, O_WRONLY | O_CREAT | O_TRUNC,
-		                  S_IREAD | S_IWRITE);
-	}
-
-	if (FileHandle == -1) {
+	const int flags = O_WRONLY | O_CREAT | (TestExistence ? O_EXCL : O_TRUNC);
+#ifdef _WIN32
+	if (_sopen_s(&FileHandle, FileName, flags, _SH_DENYNO,
+	             _S_IREAD | _S_IWRITE) != 0) {
+#else
+	if ((FileHandle = open(FileName, flags, S_IREAD | S_IWRITE)) == -1) {
+#endif
 		if (Error != NULL) {
 			*Error = E_GIF_ERR_OPEN_FAILED;
 		}
@@ -79,7 +82,7 @@ GifFileType *EGifOpenFileName(const char *FileName, const bool TestExistence,
 	}
 	GifFile = EGifOpenFileHandle(FileHandle, Error);
 	if (GifFile == (GifFileType *)NULL) {
-		(void)close(FileHandle);
+		(void)gif_close(FileHandle);
 	}
 	return GifFile;
 }
@@ -125,7 +128,7 @@ GifFileType *EGifOpenFileHandle(const int FileHandle, int *Error) {
 	_setmode(FileHandle, O_BINARY); /* Make sure it is in binary mode. */
 #endif                                  /* _WIN32 */
 
-	f = fdopen(FileHandle, "wb"); /* Make it into a stream: */
+	f = gif_fdopen(FileHandle, "wb"); /* Make it into a stream: */
 
 	GifFile->Private = (void *)Private;
 	Private->FileHandle = FileHandle;
@@ -257,12 +260,15 @@ void EGifSetGifVersion(GifFileType *GifFile, const bool gif89) {
  All writes to the GIF should go through this.
 ******************************************************************************/
 static int InternalWrite(GifFileType *GifFileOut, const unsigned char *buf,
-                         size_t len) {
+                         int len) {
+	if (len < 0) {
+		return 0;
+	}
 	GifFilePrivateType *Private = (GifFilePrivateType *)GifFileOut->Private;
 	if (Private->Write) {
 		return Private->Write(GifFileOut, buf, len);
 	} else {
-		return fwrite(buf, 1, len, Private->File);
+		return (int)fwrite(buf, 1, len, Private->File);
 	}
 }
 
@@ -292,8 +298,8 @@ int EGifPutScreenDesc(GifFileType *GifFile, const int Width, const int Height,
 	write_version = EGifGetGifVersion(GifFile);
 
 	/* First write the version prefix into the file. */
-	if (InternalWrite(GifFile, (unsigned char *)write_version,
-	                  strlen(write_version)) != strlen(write_version)) {
+	if (InternalWrite(GifFile, (const unsigned char *)write_version,
+	                  GIF_STAMP_LEN) != GIF_STAMP_LEN) {
 		GifFile->Error = E_GIF_ERR_WRITE_FAILED;
 		return GIF_ERROR;
 	}
@@ -520,15 +526,13 @@ int EGifPutPixel(GifFileType *GifFile, GifPixelType Pixel) {
  Put a comment into GIF file using the GIF89 comment extension block.
 ******************************************************************************/
 int EGifPutComment(GifFileType *GifFile, const char *Comment) {
-	unsigned int length;
-	char *buf;
-
-	length = strlen(Comment);
+	size_t length = strlen(Comment);
+	const char *buf;
 	if (length <= 255) {
-		return EGifPutExtension(GifFile, COMMENT_EXT_FUNC_CODE, length,
+		return EGifPutExtension(GifFile, COMMENT_EXT_FUNC_CODE, (int)length,
 		                        Comment);
 	} else {
-		buf = (char *)Comment;
+		buf = Comment;
 		if (EGifPutExtensionLeader(GifFile, COMMENT_EXT_FUNC_CODE) ==
 		    GIF_ERROR) {
 			return GIF_ERROR;
@@ -545,7 +549,7 @@ int EGifPutComment(GifFileType *GifFile, const char *Comment) {
 		}
 		/* Output any partial block and the clear code. */
 		if (length > 0) {
-			if (EGifPutExtensionBlock(GifFile, length, buf) ==
+			if (EGifPutExtensionBlock(GifFile, (int)length, buf) ==
 			    GIF_ERROR) {
 				return GIF_ERROR;
 			}
@@ -699,7 +703,7 @@ int EGifGCBToSavedExtension(const GraphicsControlBlock *GCB,
 	if (GifAddExtensionBlock(
 	        &GifFile->SavedImages[ImageIndex].ExtensionBlockCount,
 	        &GifFile->SavedImages[ImageIndex].ExtensionBlocks,
-	        GRAPHICS_EXT_FUNC_CODE, Len,
+	        GRAPHICS_EXT_FUNC_CODE, (unsigned int)Len,
 	        (unsigned char *)buf) == GIF_ERROR) {
 		return (GIF_ERROR);
 	}

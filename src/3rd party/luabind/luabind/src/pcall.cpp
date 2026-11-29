@@ -73,6 +73,12 @@ namespace luabind { namespace detail
 		g_pcall_gate = gate;
 	}
 
+	void prepare_lua_call(lua_State* L)
+	{
+		if (L && g_pcall_gate)
+			g_pcall_gate(L);
+	}
+
 	void set_caught_exception_callback(void (*callback)(const char* where))
 	{
 		g_caught_exception = callback;
@@ -137,9 +143,6 @@ namespace luabind { namespace detail
 
 	int pcall(lua_State *L, int nargs, int nresults)
 	{
-		if (g_pcall_gate)
-			g_pcall_gate(L);
-
 		void* profile_context = nullptr;
 		pcall_profile_end_callback profile_end = nullptr;
 		if (g_profile_begin && g_profile_end)

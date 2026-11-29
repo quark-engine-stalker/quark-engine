@@ -31,10 +31,10 @@ namespace EngineErrorLogger
     using LuaStackWriter = void (*)(char* output, size_t capacity);
     XRCORE_API void SetLuaStackWriter(LuaStackWriter writer);
 
-    // Writes the game log (xray_<user>.log) as the engine holds it in memory: the first lines of the
-    // session, then the last `tail` lines, "  line\r\n" each; the newest lines are kept when it does not
-    // fit. Records call it under SEH; it must not allocate and may only try the game log's lock.
-    using GameLogWriter = void (*)(char* output, size_t capacity, unsigned int tail);
+    // Writes a bounded excerpt from the in-memory game log. The crash path
+    // calls it under SEH and never waits for the history lock.
+    enum class GameLogStatus : unsigned char { Captured, Empty, Busy, Unreadable };
+    using GameLogWriter = GameLogStatus (*)(char* output, size_t capacity);
     XRCORE_API void SetGameLogWriter(GameLogWriter writer);
 
     // The object the calling thread works on ("Object: wpn_pm1117 [wpn_pm] id 1117 (UpdateCL)").
@@ -79,7 +79,7 @@ namespace EngineErrorLogger
     XRCORE_API bool TryBeginSymbolWork();
     XRCORE_API void EndSymbolWork();
 
-    // Returns required UTF-8 byte count (excluding NUL). Does not allocate.
+    // Returns the required byte count (excluding NUL) in the input encoding. Does not allocate.
     XRCORE_API size_t SanitizeText(LPCSTR text, char* output, size_t capacity);
 
     class XRCORE_API FailureCodeScope

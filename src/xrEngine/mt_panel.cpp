@@ -2,6 +2,7 @@
 #include "imgui_base.h"
 #include "device.h"
 #include "mt_panel.h"
+#include "../xrGame/xr_level_controller.h"
 #include <imgui_internal.h>
 #include "XR_IOConsole.h"
 #include "xr_ioc_cmd.h"
@@ -645,6 +646,32 @@ bool corner_button(const char* id, const ImRect& box, float& hover)
 	return clicked;
 }
 
+constexpr float corner_side = 38.f;
+
+bool close_button(float& hover)
+{
+	const ImVec2 win = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+	const ImVec2 min(win.x + size.x - 4.f - corner_side, win.y + 4.f);
+	const ImVec2 max(min.x + corner_side, min.y + corner_side);
+	const ImRect close(min, max);
+	ImGui::PushClipRect(win, ImVec2(win.x + size.x, win.y + size.y), false);
+	const bool clicked = corner_button("close", close, hover);
+	ImGui::SetItemTooltip("%s", L("Close", u8"Закрыть"));
+	ImDrawList* draw = ImGui::GetWindowDrawList();
+	if (hover > 0.f)
+	{
+		ImVec4 plate = ImGui::IsItemActive() ? stroke : surface;
+		plate.w = hover;
+		draw->AddRectFilled(close.Min, close.Max, ImGui::GetColorU32(plate), 4.f);
+	}
+	const ImVec2 center = close.GetCenter();
+	const ImU32 bright = ImGui::GetColorU32(ink);
+	draw->AddLine(ImVec2(center.x - 5.f, center.y - 5.f), ImVec2(center.x + 5.f, center.y + 5.f), bright);
+	draw->AddLine(ImVec2(center.x + 5.f, center.y - 5.f), ImVec2(center.x - 5.f, center.y + 5.f), bright);
+	ImGui::PopClipRect();
+	return clicked;
+}
+
 // Muted text that turns to ink under the mouse
 ImU32 ghost_ink(float hover) { return ImGui::GetColorU32(ImLerp(muted, ink, hover)); }
 
@@ -659,25 +686,12 @@ void corner(ide& owner)
 	static float hover[5] = {};
 	ImDrawList* draw = ImGui::GetWindowDrawList();
 	const ImVec2 win = ImGui::GetWindowPos(), win_size = ImGui::GetWindowSize();
-	const float side = 38.f, top = win.y + 4.f, middle = top + side * 0.5f, text_h = ImGui::GetTextLineHeight();
-	float x = win.x + win_size.x - 4.f;
+	const float side = corner_side, top = win.y + 4.f, middle = top + side * 0.5f, text_h = ImGui::GetTextLineHeight();
+	float x = win.x + win_size.x - 4.f - side;
+	if (close_button(hover[0]))
+		owner.ShowMTPanel(false);
 	ImGui::PushClipRect(win, ImVec2(win.x + win_size.x, win.y + win_size.y), false); // the corner is in the padding
-
-	// X: a thin cross, a dark plate under the mouse
-	x -= side;
-	const ImRect close(x, top, x + side, top + side);
-	if (corner_button("close", close, hover[0]))
-		owner.Show(false);
-	ImGui::SetItemTooltip("%s", L("Close", u8"Закрыть"));
-	if (hover[0] > 0.f)
-	{
-		ImVec4 plate = ImGui::IsItemActive() ? stroke : surface;
-		plate.w = hover[0];
-		draw->AddRectFilled(close.Min, close.Max, ImGui::GetColorU32(plate), 4.f);
-	}
 	const ImU32 bright = ImGui::GetColorU32(ink);
-	draw->AddLine(ImVec2(x + side * 0.5f - 5.f, middle - 5.f), ImVec2(x + side * 0.5f + 5.f, middle + 5.f), bright);
-	draw->AddLine(ImVec2(x + side * 0.5f + 5.f, middle - 5.f), ImVec2(x + side * 0.5f - 5.f, middle + 5.f), bright);
 
 	// Full screen and back, the caption buttons of Windows: a square, two overlapping ones while full screen
 	x -= side;
@@ -1444,6 +1458,82 @@ const char* task_name(mt_tasks::task task)
 	return "?";
 }
 } // namespace quark_mt
+
+void ide::DrawSettings()
+{
+	using namespace quark_mt;
+	push_style();
+	ImGui::PushFont(text_font());
+	const auto* viewport = ImGui::GetMainViewport();
+	ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(_min(500.f, viewport->WorkSize.x), 0.f), ImGuiCond_Always);
+	constexpr auto flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
+		ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse;
+	if (ImGui::Begin("###QuarkSettings", nullptr, flags))
+	{
+		ImGui::AlignTextToFramePadding();
+		ImGui::PushFont(head_font());
+		ImGui::TextUnformatted(L("QUARK SETTINGS", u8"НАСТРОЙКИ QUARK"));
+		ImGui::PopFont();
+		static float close_hover = 0.f;
+		if (close_button(close_hover))
+		{
+			m_settings_open = false;
+			m_settings_slot = -1;
+		}
+		ImGui::Separator();
+		ImGui::TextWrapped("%s", L("Assign a hotkey or key combination to open QUARK-PANEL",
+			u8"Назначьте горячую клавишу или комбинацию для открытия QUARK-PANEL"));
+
+		for (int slot = 0; slot < 2; ++slot)
+		{
+			ImGui::PushID(slot);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(slot == 0 ? L("Key", u8"Клавиша") : L("Combination", u8"Комбинация"));
+			ImGui::SameLine(150.f);
+			const xr_string shortcut = panel_shortcut_label(slot);
+			const bool recording = m_settings_slot == slot;
+			const char* label = shortcut.empty() ? L("Unassigned", u8"Не назначена") : shortcut.c_str();
+			if (recording)
+				label = slot == 0 ? L("Press a key...", u8"Нажмите клавишу...") :
+					L("Enter a combination...", u8"Создайте комбинацию...");
+			const xr_string button = xr_string(label) + "###shortcut";
+			if (block_button(button.c_str(), recording, ImVec2(195.f, 0.f)))
+			{
+				m_settings_slot = slot;
+				m_shortcut_error = ShortcutError::None;
+			}
+			ImGui::SameLine();
+			ImGui::BeginDisabled(shortcut.empty());
+			if (block_button(L("Clear", u8"Сбросить"), false))
+			{
+				Console->Execute(slot == 0 ? "unbind quark_panel" : "unbind_sec quark_panel");
+				Console->Execute("cfg_save");
+				m_settings_slot = -1;
+			}
+			ImGui::EndDisabled();
+			ImGui::PopID();
+		}
+
+		if (m_settings_slot >= 0)
+		{
+			const char* help = m_settings_slot == 0 ?
+				L("Press an unassigned key to bind it...", u8"Нажмите свободную клавишу для бинда...") :
+				L("Hold Ctrl, Shift or Alt to assign a combination. Esc cancels.",
+					u8"Удерживайте Ctrl, Shift или Alt для комбинации. Esc отменяет.");
+			if (m_shortcut_error == ShortcutError::Occupied)
+				help = L("Already assigned. Choose another key or combination.",
+					u8"Уже назначена. Выберите другую клавишу или комбинацию.");
+			else if (m_shortcut_error == ShortcutError::Invalid)
+				help = L("This key or combination is reserved. Choose another.",
+					u8"Клавиша или комбинация зарезервирована. Выберите другую.");
+			ImGui::TextWrapped("%s", help);
+		}
+	}
+	ImGui::End();
+	ImGui::PopFont();
+	pop_style();
+}
 
 void mt_panel_frame(ide& owner, bool open)
 {

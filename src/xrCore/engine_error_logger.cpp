@@ -3,6 +3,7 @@
 
 #include "engine_error_logger.h"
 #include "diagnostic_privacy.h"
+#include "../xrEngine/engine_version.h"
 
 #include <Windows.h>
 #include <ShlObj.h>
@@ -16,14 +17,12 @@
 #include <cstring>
 #include <exception>
 #include <typeinfo>
-#include <winevt.h>
 
 #include "../3rd party/stackwalker/include/StackWalker.h"
 
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "dbghelp.lib")
 #pragma comment(lib, "psapi.lib")
-#pragma comment(lib, "wevtapi.lib")
 #pragma comment(lib, "advapi32.lib")
 
 // vcruntime: the exception record and context of the exception the running catch block handles.
@@ -39,13 +38,13 @@ namespace
     constexpr unsigned int kBreadcrumbCount = 128;
     constexpr unsigned int kBreadcrumbsShown = 32;  // lines in a record, a run of similar lines takes three
     constexpr unsigned int kThreadSlots = 128;
-    constexpr unsigned int kGameLogTailFatal = 24;
+    constexpr size_t kGameLogCapacity = 256 * 1024;
+    constexpr size_t kSymbolStackCapacity = 24576;
+    constexpr size_t kLocationCapacity = 1536;
     constexpr DWORD kCppException = 0xE06D7363;
     constexpr DWORD kNoMemory = 0xC0000017;
     constexpr DWORD kHeapCorruption = 0xC0000374;
     constexpr DWORD kHelperWaitMs = 20000;
-    constexpr DWORD kSessionMagic = 0x51534553; // "SESQ"
-    enum : DWORD { kSessionRunning = 1, kSessionRecorded = 2 };
 
     enum class Category : u8
     {
@@ -75,15 +74,21 @@ namespace
     {
         CONTEXT context;
         char error[1024];
-        char where[1536];
+        char where[kLocationCapacity];
         char module[MAX_PATH + 128];
         char stack[8192];    // module+RVA frames, unwound without DbgHelp or heap
-        char symbols[24576]; // the same stack with symbols, when DbgHelp succeeds
+        char symbols[kSymbolStackCapacity]; // the same stack with symbols, when DbgHelp succeeds
         char lua[8192];
         char machine[1024];
         char threads[65536]; // stacks of the other engine threads
-        char gameLog[65536]; // the player's xray log, so it need not be sent separately
+        char gameLog[kGameLogCapacity];
         char record[196608];
+    };
+
+    struct ReportWorkspace
+    {
+        char record[160 * 1024];
+        char gameLog[kGameLogCapacity];
     };
 
     volatile LONG g_enabled = 1;
@@ -96,7 +101,6 @@ namespace
     DiagnosticPrivacy::Names g_privateNames;
     INIT_ONCE g_privacyOnce = INIT_ONCE_STATIC_INIT;
     HANDLE g_symbolProcess = nullptr; // unique DbgHelp session, process lifetime
-    char g_buildIdentity[512] = {};
     LuaStackWriter g_luaStackWriter = nullptr;
     GameLogWriter g_gameLogWriter = nullptr;
     thread_local bool g_selfTest = false;
@@ -110,7 +114,9 @@ namespace
     thread_local bool g_lastWriteSucceeded = false;
     struct FailureCodeState { long result = 0, removedReason = 0; bool valid = false, hasRemovedReason = false; };
     thread_local FailureCodeState g_failureCode;
-    char g_recordBuffer[131072] = {};
+    ReportWorkspace g_reportWorkspace = {};
+    ReportWorkspace g_emergencyWorkspace = {};
+    volatile LONG g_emergencyWorkspaceInUse = 0;
     BreadcrumbSlot g_breadcrumbs[kBreadcrumbCount] = {};
     CrashWorkspace g_crashWorkspace = {};
     thread_local bool g_insideLogger = false;
@@ -141,7 +147,8 @@ namespace
     };
     thread_local ThreadRegistration g_threadRegistration;
 
-    // What the game is: level and save (set by the game).
+    // A worker may report a fault while the main thread replaces these strings.
+    SRWLOCK g_contextLock = SRWLOCK_INIT;
     char g_contextLevel[64] = {};
     char g_contextSave[192] = {};
 
@@ -149,7 +156,10 @@ namespace
     // thread may have no stack left or hold a lock.
     struct HelperJob
     {
-        bool ok; const CONTEXT* context; char* output; size_t capacity; size_t* used; char* first; size_t firstCapacity;
+        CONTEXT context;
+        char symbols[kSymbolStackCapacity];
+        char where[kLocationCapacity];
+        bool ok;
     };
     HANDLE g_helperRequest = nullptr, g_helperDone = nullptr;
     SRWLOCK g_helperLock = SRWLOCK_INIT;
@@ -165,6 +175,7 @@ namespace
         char context[16384]; // thread, game, memory, Lua stack
         char machine[1024];  // registers, code bytes
         char events[8192];
+        char gameLog[kGameLogCapacity];
         char record[81920];
         DWORD64 frames[kStackFrameLimit];
         unsigned int count;
@@ -173,12 +184,7 @@ namespace
     volatile LONG g_caughtBusy = 0;
     HANDLE g_caughtRequest = nullptr;
 
-    // How the previous process ended, for the deaths Windows does not hand to the process (fast-fail).
-    struct SessionMarker { DWORD magic, pid; ULONGLONG created; DWORD state; };
-    SessionMarker g_session = {};
-    SessionMarker g_previousSession = {};
-    wchar_t g_sessionPath[MAX_PATH] = {};
-    INIT_ONCE g_sessionOnce = INIT_ONCE_STATIC_INIT;
+    INIT_ONCE g_helperOnce = INIT_ONCE_STATIC_INIT;
 
     unsigned char g_threadStack[1u << 20]; // another thread's stack, copied while it is suspended (crash records)
 
@@ -373,14 +379,13 @@ namespace
             used += size_t(result);
     }
 
-    void append_single_line_text(char* buffer, size_t capacity, size_t& used, LPCSTR text)
+    bool append_single_line_text(char* buffer, size_t capacity, size_t& used, LPCSTR text)
     {
-        if (!buffer || !text || used >= capacity - 1)
-            return;
+        if (!buffer || !text || used >= capacity)
+            return false;
 
         bool pendingSpace = false;
-        for (const unsigned char* cursor = reinterpret_cast<const unsigned char*>(text);
-            *cursor && used < capacity - 1; ++cursor)
+        for (const unsigned char* cursor = reinterpret_cast<const unsigned char*>(text); *cursor; ++cursor)
         {
             const unsigned char value = *cursor;
             if (value < 0x20 || value == 0x7f)
@@ -389,23 +394,30 @@ namespace
                 continue;
             }
 
-            if (pendingSpace && used < capacity - 1)
+            if (capacity - used <= (pendingSpace ? 2u : 1u))
+            {
+                buffer[used] = 0;
+                return true;
+            }
+            if (pendingSpace)
                 buffer[used++] = ' ';
             pendingSpace = false;
             buffer[used++] = static_cast<char>(value);
         }
         buffer[used] = 0;
+        return false;
     }
 
-    void append_field(char* buffer, size_t capacity, size_t& used, LPCSTR label, LPCSTR value)
+    void append_field(char* buffer, size_t capacity, size_t& used, LPCSTR label, LPCSTR value,
+        size_t fieldLimit = 16 * 1024)
     {
-        if (!value || !*value)
+        constexpr char marker[] = " <truncated>";
+        if (!value || !*value || capacity - used < sizeof(marker) + 20)
             return;
         append_format(buffer, capacity, used, "%-10s: ", label);
-        size_t limit = used + 4096;
-        if (limit > capacity) limit = capacity;
-        append_single_line_text(buffer, limit, used, value);
-        if (used + 1 >= limit) append_format(buffer, capacity, used, " <truncated>");
+        const size_t limit = (std::min)(used + fieldLimit + 1, capacity - sizeof(marker) - 2);
+        if (append_single_line_text(buffer, limit, used, value))
+            append_format(buffer, capacity, used, "%s", marker);
         append_format(buffer, capacity, used, "\r\n");
     }
 
@@ -415,6 +427,10 @@ namespace
         char buffer[2048] = {};
         DWORD used = 0;
         bool ok = true;
+        char sequence[4] = {};
+        int sequenceLength = 0;
+        int expectedLength = 0;
+
         void flush()
         {
             DWORD offset = 0;
@@ -426,7 +442,51 @@ namespace
             }
             used = 0;
         }
-        void put(char c) { if (used == sizeof(buffer)) flush(); buffer[used++] = c; }
+        void write_byte(char c) { if (used == sizeof(buffer)) flush(); buffer[used++] = c; }
+
+        // Game text (including save names) can be CP1251 alongside UTF-8.
+        // Convert only at the report sink, after redacting the original bytes.
+        void finish_sequence()
+        {
+            if (!sequenceLength) return;
+            wchar_t wide[4] = {};
+            if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sequence, sequenceLength, wide, _countof(wide)))
+            {
+                for (int i = 0; i < sequenceLength; ++i) write_byte(sequence[i]);
+            }
+            else
+            {
+                char utf8[12] = {};
+                const int chars = MultiByteToWideChar(1251, 0, sequence, sequenceLength, wide, _countof(wide));
+                const int bytes = chars ? WideCharToMultiByte(CP_UTF8, 0, wide, chars,
+                    utf8, sizeof(utf8), nullptr, nullptr) : 0;
+                if (bytes)
+                    for (int i = 0; i < bytes; ++i) write_byte(utf8[i]);
+                else
+                {
+                    write_byte('\xEF');
+                    write_byte('\xBF');
+                    write_byte('\xBD');
+                }
+            }
+            sequenceLength = 0;
+        }
+
+        void put(char c)
+        {
+            const auto byte = static_cast<unsigned char>(c);
+            if ((byte & 0xC0) != 0x80) finish_sequence();
+            if (byte < 0x80)
+            {
+                write_byte(c);
+                return;
+            }
+            if (!sequenceLength)
+                expectedLength = byte >= 0xC2 && byte <= 0xDF ? 2 :
+                    byte >= 0xE0 && byte <= 0xEF ? 3 : byte >= 0xF0 && byte <= 0xF4 ? 4 : 1;
+            sequence[sequenceLength++] = c;
+            if (sequenceLength == expectedLength) finish_sequence();
+        }
     };
 
     bool write_handle_text(HANDLE file, LPCSTR text)
@@ -434,6 +494,7 @@ namespace
         if (file == INVALID_HANDLE_VALUE || !text) return false;
         PrivateFileSink sink{file};
         DiagnosticPrivacy::sanitize(text, sink, g_privateNames);
+        sink.finish_sequence();
         sink.flush();
         return sink.ok;
     }
@@ -476,10 +537,21 @@ namespace
         __except (EXCEPTION_EXECUTE_HANDLER) { copy_text(output, capacity, "<image metadata read failed>"); }
     }
 
-    HMODULE module_from_address(const void* address, char* path, size_t pathCapacity, unsigned long long& offset)
+    void copy_module_name(HMODULE module, char* output, size_t capacity)
     {
-        if (path && pathCapacity)
-            *path = 0;
+        wchar_t path[MAX_PATH] = {};
+        const DWORD length = GetModuleFileNameW(module, path, _countof(path));
+        if (!length || length >= _countof(path))
+            return;
+        const wchar_t* slash = wcsrchr(path, L'\\');
+        if (!WideCharToMultiByte(CP_UTF8, 0, slash ? slash + 1 : path, -1, output, int(capacity), nullptr, nullptr))
+            *output = 0;
+    }
+
+    HMODULE module_from_address(const void* address, char* name, size_t nameCapacity, unsigned long long& offset)
+    {
+        if (name && nameCapacity)
+            *name = 0;
         offset = 0;
         if (!address)
             return nullptr;
@@ -492,8 +564,8 @@ namespace
         if (!module)
             return nullptr;
 
-        if (path && pathCapacity)
-            GetModuleFileNameA(module, path, DWORD(pathCapacity));
+        if (name && nameCapacity)
+            copy_module_name(module, name, nameCapacity);
         offset = static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(address) -
             reinterpret_cast<uintptr_t>(module));
         return module;
@@ -595,12 +667,22 @@ namespace
         return newest + 1;
     }
 
-    HANDLE open_log_file(Category category)
+    bool write_report_header(HANDLE file)
+    {
+        char header[768] = {}, process[MAX_PATH] = {}, identity[128] = {};
+        copy_module_name(nullptr, process, sizeof(process));
+        format_image_identity(GetModuleHandleA(nullptr), identity, sizeof(identity));
+        _snprintf_s(header, sizeof(header), _TRUNCATE, "QUARK-ENGINE LOG 2.4 | " QUARK_ENGINE_VERSION " | %s | %s\r\n",
+            safe_text(process), identity);
+        return write_handle_text(file, header);
+    }
+
+    HANDLE open_log_file(Category category, wchar_t (&path)[MAX_PATH])
     {
         if (!*g_directoryWide)
             return INVALID_HANDLE_VALUE;
 
-        wchar_t stem[64] = {}, path[MAX_PATH] = {};
+        wchar_t stem[64] = {};
         if (g_selfTest)
             wcscpy_s(stem, L"RENDER-LOG-SELFTEST");
         else if (_snwprintf_s(stem, _countof(stem), _TRUNCATE, L"%hs-LOG", category_name(category)) < 0)
@@ -637,22 +719,56 @@ namespace
         if (file == INVALID_HANDLE_VALUE)
             return file;
 
-        char header[768] = {}, process[MAX_PATH] = {};
-        GetModuleFileNameA(nullptr, process, DWORD(sizeof(process)));
-        _snprintf_s(header, sizeof(header), _TRUNCATE, "QUARK-ENGINE LOG 2.3 | %s | %s\r\n",
-            path_basename(process), safe_text(g_buildIdentity));
-        write_handle_text(file, header);
+        if (!write_report_header(file))
+        {
+            CloseHandle(file);
+            return INVALID_HANDLE_VALUE;
+        }
         return file;
     }
 
-    bool append_text_record(Category category, LPCSTR text)
+    bool write_report_body(HANDLE file, LPCSTR record, LPCSTR gameLog)
     {
-        HANDLE file = open_log_file(category);
+        return write_handle_text(file, record) && (!gameLog || write_handle_text(file, gameLog)) &&
+            FlushFileBuffers(file);
+    }
+
+    bool append_text_record(Category category, LPCSTR text, LPCSTR gameLog = nullptr)
+    {
+        wchar_t path[MAX_PATH] = {};
+        HANDLE file = open_log_file(category, path);
         if (file == INVALID_HANDLE_VALUE)
             return false;
-        const bool written = write_handle_text(file, text) && FlushFileBuffers(file);
+        const bool written = write_report_body(file, text, gameLog);
         CloseHandle(file);
         return written;
+    }
+
+    void replace_crash_record(const wchar_t* path, LPCSTR record, LPCSTR gameLog)
+    {
+        // Leave the flushed checkpoint intact until a complete replacement exists.
+        wchar_t temporary[MAX_PATH] = {};
+        wcscpy_s(temporary, path);
+        wchar_t* extension = wcsrchr(temporary, L'.');
+        if (!extension)
+            return;
+        wcscpy_s(extension, _countof(temporary) - (extension - temporary), L".tmp");
+        HANDLE file = CreateFileW(temporary, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return;
+        __try
+        {
+            const bool complete = write_report_header(file) && write_report_body(file, record, gameLog);
+            CloseHandle(file);
+            file = INVALID_HANDLE_VALUE;
+            if (complete)
+                MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        }
+        __finally
+        {
+            if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+            DeleteFileW(temporary);
+        }
     }
 
     bool contains_script_failure(LPCSTR expression, LPCSTR description)
@@ -830,11 +946,20 @@ namespace
 
     void append_game_context(char* output, size_t capacity, size_t& used)
     {
-        if (*g_contextLevel || *g_contextSave)
+        if (!TryAcquireSRWLockShared(&g_contextLock))
         {
-            append_format(output, capacity, used, "Game      : level %s", *g_contextLevel ? g_contextLevel : "<none>");
-            if (*g_contextSave)
-                append_format(output, capacity, used, ", save \"%s\"", g_contextSave);
+            append_format(output, capacity, used, "Game      : <unavailable: context busy>\r\n");
+            return;
+        }
+        char level[sizeof(g_contextLevel)], save[sizeof(g_contextSave)];
+        memcpy(level, g_contextLevel, sizeof(level));
+        memcpy(save, g_contextSave, sizeof(save));
+        ReleaseSRWLockShared(&g_contextLock);
+        if (*level || *save)
+        {
+            append_format(output, capacity, used, "Game      : level %s", *level ? level : "<none>");
+            if (*save)
+                append_format(output, capacity, used, ", save \"%s\"", save);
             append_format(output, capacity, used, "\r\n");
         }
     }
@@ -894,7 +1019,11 @@ namespace
         const size_t start = used;
         append_format(output, capacity, used, "Lua stack:\r\n");
         __try { g_luaStackWriter(output + used, capacity - used); }
-        __except (EXCEPTION_EXECUTE_HANDLER) { output[used] = 0; }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            append_format(output, capacity, used, "  <unavailable: stack reader failed>\r\n");
+            return;
+        }
         const size_t added = strnlen(output + used, capacity - used - 1);
         if (!added)
         {
@@ -979,23 +1108,38 @@ namespace
         return hash ? hash : 1;
     }
 
-    void append_game_log(char* output, size_t capacity, size_t& used, unsigned int tail)
+    // Retry a busy history only after the essential crash record reaches disk.
+    bool append_game_log(char* output, size_t capacity, size_t& used)
     {
-        if (!g_gameLogWriter || used + 256 >= capacity)
-            return;
-        const size_t start = used;
-        append_format(output, capacity, used, "Game log (xray log of this session):\r\n");
-        __try { g_gameLogWriter(output + used, capacity - used, tail); }
-        __except (EXCEPTION_EXECUTE_HANDLER) { output[used] = 0; }
-        const size_t added = strnlen(output + used, capacity - used - 1);
-        if (!added)
+        if (used + 256 >= capacity)
+            return true;
+        append_format(output, capacity, used, "Game log excerpt:\r\n");
+        if (!g_gameLogWriter)
         {
-            used = start;
-            output[used] = 0;
-            return;
+            append_format(output, capacity, used, "  <unavailable: game log not initialized>\r\n");
+            return true;
         }
-        used += added;
-        output[used] = 0;
+        GameLogStatus status = GameLogStatus::Unreadable;
+        __try { status = g_gameLogWriter(output + used, capacity - used); }
+        __except (EXCEPTION_EXECUTE_HANDLER) {}
+        if (status == GameLogStatus::Captured)
+        {
+            used += strnlen(output + used, capacity - used - 1);
+            output[used] = 0;
+        }
+        else
+        {
+            LPCSTR reason = status == GameLogStatus::Busy ? "game log history busy" :
+                status == GameLogStatus::Empty ? "game log history empty" : "game log history unreadable";
+            append_format(output, capacity, used, "  <unavailable: %s>\r\n", reason);
+        }
+        return status != GameLogStatus::Busy;
+    }
+
+    bool capture_game_log(char* output, size_t capacity)
+    {
+        size_t used = 0;
+        return append_game_log(output, capacity, used);
     }
 
     // One walker can walk several threads: DbgHelp loads the modules once.
@@ -1076,7 +1220,11 @@ namespace
                 return;
             skipping_ = false;
 
-            LPCSTR module = *entry.loadedImageName ? path_basename(entry.loadedImageName) : path_basename(entry.moduleName);
+            char moduleName[MAX_PATH] = {};
+            if (entry.baseOfImage)
+                copy_module_name(reinterpret_cast<HMODULE>(entry.baseOfImage), moduleName, sizeof(moduleName));
+            LPCSTR module = *moduleName ? moduleName :
+                *entry.loadedImageName ? path_basename(entry.loadedImageName) : path_basename(entry.moduleName);
             const unsigned long long rva = entry.baseOfImage && entry.offset >= entry.baseOfImage ?
                 static_cast<unsigned long long>(entry.offset - entry.baseOfImage) : 0;
             char frame[1024] = {};
@@ -1269,12 +1417,12 @@ namespace
         {
             const CONTEXT& c = *pointers->ContextRecord;
             append_format(output, capacity, used,
-                "Registers :\r\n"
+                "Registers : RIP=%016llX EFLAGS=%08lX\r\n"
                 "  RAX=%016llX RBX=%016llX RCX=%016llX RDX=%016llX\r\n"
                 "  RSI=%016llX RDI=%016llX RBP=%016llX RSP=%016llX\r\n"
                 "  R8 =%016llX R9 =%016llX R10=%016llX R11=%016llX\r\n"
                 "  R12=%016llX R13=%016llX R14=%016llX R15=%016llX\r\n",
-                c.Rax, c.Rbx, c.Rcx, c.Rdx, c.Rsi, c.Rdi, c.Rbp, c.Rsp,
+                c.Rip, c.EFlags, c.Rax, c.Rbx, c.Rcx, c.Rdx, c.Rsi, c.Rdi, c.Rbp, c.Rsp,
                 c.R8, c.R9, c.R10, c.R11, c.R12, c.R13, c.R14, c.R15);
         }
 #endif
@@ -1369,19 +1517,24 @@ namespace
         if (code == kCppException)
         {
             describe_cpp_exception(record, output, capacity);
+            size_t used = strlen(output);
+            append_format(output, capacity, used, " (0x%08lX)", code);
             return;
         }
         if (is_luajit_exception_code(code))
         {
             if ((code & 0xffu) == 4u)
-                copy_text(output, capacity, "Lua out of memory outside a protected call");
+                _snprintf_s(output, capacity, _TRUNCATE, "Lua out of memory outside a protected call (0x%08lX)", code);
             else
-                _snprintf_s(output, capacity, _TRUNCATE, "Lua error outside a protected call (status %lu)", code & 0xffu);
+                _snprintf_s(output, capacity, _TRUNCATE, "Lua error outside a protected call (status %lu) (0x%08lX)",
+                    code & 0xffu, code);
             return;
         }
 
         size_t used = 0;
         append_format(output, capacity, used, "%s (0x%08lX)", exception_name(code), code);
+        if (code == 0xC0000409u && record.NumberParameters >= 1)
+            append_format(output, capacity, used, ", reason %lu", static_cast<DWORD>(record.ExceptionInformation[0]));
         if ((code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_IN_PAGE_ERROR) || record.NumberParameters < 2)
             return;
 
@@ -1403,8 +1556,8 @@ namespace
                 append_format(output, capacity, used, " (no-access page)");
         }
         if (code == EXCEPTION_IN_PAGE_ERROR && record.NumberParameters >= 3)
-            append_format(output, capacity, used, ", I/O status 0x%08llX",
-                static_cast<unsigned long long>(record.ExceptionInformation[2]));
+            append_format(output, capacity, used, ", I/O status 0x%08lX",
+                static_cast<DWORD>(record.ExceptionInformation[2]));
     }
 
     bool read_breadcrumb(LONG64 sequence, char* message, size_t capacity)
@@ -1493,34 +1646,18 @@ namespace
             append_breadcrumb_run(output, capacity, used, run, last, runLength);
     }
 
-    void write_session_state(DWORD state)
-    {
-        if (!*g_sessionPath || !g_session.magic)
-            return;
-        g_session.state = state;
-        HANDLE file = CreateFileW(g_sessionPath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE)
-            return;
-        DWORD written = 0;
-        WriteFile(file, &g_session, sizeof(g_session), &written, nullptr);
-        CloseHandle(file);
-    }
-
-    void __cdecl clean_session_exit()
+    void __cdecl wait_for_caught_record()
     {
         // A caught fault's record may still be on the helper thread: let it reach the disk.
         for (int waited = 0; waited < 5000 && InterlockedCompareExchange(&g_caughtBusy, 0, 0); waited += 10)
             Sleep(10);
-        if (*g_sessionPath && g_session.state == kSessionRunning)
-            DeleteFileW(g_sessionPath);
     }
 
     // The CRASH CAUGHT record from what the catch block copied, symbols resolved here.
     void finish_caught_record()
     {
         CaughtJob& job = g_caught;
-        char stack[24576] = {}, where[1536] = {};
+        char stack[kSymbolStackCapacity] = {}, where[kLocationCapacity] = {};
         size_t stackUsed = 0;
         bool symbols = false;
         for (int attempt = 0; attempt < 1000 && !(symbols = TryBeginSymbolWork()); ++attempt)
@@ -1543,8 +1680,7 @@ namespace
         append_field(record, capacity, used, "Where", where);
         append_format(record, capacity, used, "%sNative stack:\r\n%s%s%s", job.context, stack, job.machine, job.events);
         append_script_load_failures(record, capacity, used);
-        append_game_log(record, capacity, used, kGameLogTailFatal);
-        append_text_record(Category::Crash, record);
+        append_text_record(Category::Crash, record, job.gameLog);
     }
 
     DWORD WINAPI helper_thread(LPVOID requests)
@@ -1557,9 +1693,10 @@ namespace
             {
                 __try
                 {
-                    const HelperJob& job = g_helperJob;
-                    g_helperJob.ok = append_symbolized_stack(job.context, false, job.output, job.capacity, *job.used,
-                        job.first, job.firstCapacity) != 0;
+                    HelperJob& job = g_helperJob;
+                    size_t used = 0;
+                    job.ok = append_symbolized_stack(&job.context, false, job.symbols, sizeof(job.symbols), used,
+                        job.where, sizeof(job.where)) != 0;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER) { g_helperJob.ok = false; }
                 SetEvent(g_helperDone);
@@ -1575,22 +1712,31 @@ namespace
         }
     }
 
-    // The failing thread waits; the helper walks its stack.
-    bool run_on_helper(const HelperJob& job)
+    void symbolize_on_helper(const CONTEXT& context, CrashWorkspace& workspace)
     {
-        if (!g_helperRequest)
-            return false;
-        AcquireSRWLockExclusive(&g_helperLock);
-        g_helperJob = job;
-        ResetEvent(g_helperDone);
-        SetEvent(g_helperRequest);
-        const bool ok = WaitForSingleObject(g_helperDone, kHelperWaitMs) == WAIT_OBJECT_0 && g_helperJob.ok;
+        if (!g_helperRequest || !TryAcquireSRWLockExclusive(&g_helperLock))
+            return;
+        // A timed-out helper can still finish later. It owns its context and
+        // output until done and never writes into the crash reporter's stack.
+        if (WaitForSingleObject(g_helperDone, 0) == WAIT_OBJECT_0)
+        {
+            g_helperJob.context = context;
+            g_helperJob.symbols[0] = g_helperJob.where[0] = 0;
+            g_helperJob.ok = false;
+            if (ResetEvent(g_helperDone) && SetEvent(g_helperRequest) &&
+                WaitForSingleObject(g_helperDone, kHelperWaitMs) == WAIT_OBJECT_0 && g_helperJob.ok)
+            {
+                copy_text(workspace.symbols, sizeof(workspace.symbols), g_helperJob.symbols);
+                if (*g_helperJob.where)
+                    copy_text(workspace.where, sizeof(workspace.where), g_helperJob.where);
+            }
+        }
         ReleaseSRWLockExclusive(&g_helperLock);
-        return ok;
     }
 
     void append_record_head(char* output, size_t capacity, size_t& used, Category category, Severity severity,
-        LPCSTR expression, LPCSTR description, LPCSTR argument0, LPCSTR argument1, LPCSTR file, int line, LPCSTR function)
+        LPCSTR expression, LPCSTR description, LPCSTR argument0, LPCSTR argument1, LPCSTR file, int line, LPCSTR function,
+        size_t fieldLimit = 16 * 1024)
     {
         char source[512] = {};
         format_source_path(file, source, sizeof(source));
@@ -1598,13 +1744,54 @@ namespace
             severity == Severity::Fatal ? "FATAL" : "ERROR", category_name(category));
         if (g_selfTest)
             append_format(output, capacity, used, "Note      : simulated by 'engine_error_log test', nothing failed\r\n");
-        append_field(output, capacity, used, "Error", description);
-        append_field(output, capacity, used, "Expression", expression);
-        append_field(output, capacity, used, "Details", argument0);
-        append_field(output, capacity, used, "Details", argument1);
+        append_field(output, capacity, used, "Error", description, fieldLimit);
+        append_field(output, capacity, used, "Expression", expression, fieldLimit);
         append_format(output, capacity, used, "Location  : %s:%d (%s)\r\n", source, line, safe_text(function));
         append_failure_code(output, capacity, used);
         append_thread_context(output, capacity, used);
+        append_field(output, capacity, used, "Details", argument0, fieldLimit);
+        append_field(output, capacity, used, "Details", argument1, fieldLimit);
+    }
+
+    bool emit_report(ReportWorkspace& workspace, Category category, Severity severity, LPCSTR expression,
+        LPCSTR description, LPCSTR argument0, LPCSTR argument1, LPCSTR file, int line, LPCSTR function, LPCSTR luaStack,
+        bool emergency = false)
+    {
+        if (!ensure_directory_unlocked())
+            return false;
+
+        char* record = workspace.record;
+        const size_t capacity = sizeof(workspace.record);
+        size_t used = 0;
+        append_record_head(record, capacity, used, category, severity,
+            expression, description, argument0, argument1, file, line, function);
+        append_game_context(record, capacity, used);
+        append_memory_facts(record, capacity, used);
+        if (luaStack && *luaStack)
+            append_format(record, capacity, used, "Lua stack:\r\n%s%s", luaStack,
+                luaStack[strlen(luaStack) - 1] == '\n' ? "" : "\r\n");
+        else if (severity == Severity::Fatal && category != Category::Memory)
+            append_lua_stack(record, capacity, used);
+
+        const size_t stackStart = used;
+        append_format(record, capacity, used, "Native stack:\r\n");
+        const size_t firstFrame = used;
+        // Under OOM, DbgHelp's own allocations could end the process.
+        if (emergency || category == Category::Memory || !append_symbolized_stack(nullptr, true, record, capacity, used))
+        {
+            CONTEXT context = {};
+            RtlCaptureContext(&context);
+            append_raw_stack(context, record, capacity, used);
+        }
+        if (used == firstFrame)
+        {
+            used = stackStart;
+            append_format(record, capacity, used, "Native stack: <unavailable>\r\n");
+        }
+        append_breadcrumbs(record, capacity, used);
+        append_script_load_failures(record, capacity, used);
+        capture_game_log(workspace.gameLog, sizeof(workspace.gameLog));
+        return append_text_record(category, record, workspace.gameLog);
     }
 
     void write_record(Category category, Severity severity, LPCSTR expression, LPCSTR description,
@@ -1621,13 +1808,23 @@ namespace
         // A fatal error never waits: the lock owner may be the thread that failed.
         if (fatal ? !TryAcquireSRWLockExclusive(&g_writeLock) : (AcquireSRWLockExclusive(&g_writeLock), false))
         {
-            char record[4096] = {};
-            size_t used = 0;
-            // Reserve half of the emergency record for the game-log tail.
-            append_record_head(record, sizeof(record) / 2, used, category, severity,
-                expression, description, argument0, argument1, file, line, function);
-            append_script_load_failures(record, sizeof(record), used);
-            g_lastWriteSucceeded = append_text_record(category, record);
+            if (InterlockedCompareExchange(&g_emergencyWorkspaceInUse, 1, 0) == 0)
+            {
+                g_lastWriteSucceeded = emit_report(g_emergencyWorkspace, category, severity,
+                    expression, description, argument0, argument1, file, line, function, luaStack, true);
+                InterlockedExchange(&g_emergencyWorkspaceInUse, 0);
+            }
+            else
+            {
+                char record[4096] = {};
+                size_t used = 0;
+                append_record_head(record, sizeof(record), used, category, severity,
+                    expression, description, argument0, argument1, file, line, function, 256);
+                append_game_context(record, sizeof(record), used);
+                append_format(record, sizeof(record), used, "Note      : limited report; other errors are being recorded\r\n");
+                append_game_log(record, sizeof(record), used);
+                g_lastWriteSucceeded = append_text_record(category, record);
+            }
             g_insideLogger = false;
             SetLastError(preservedLastError);
             return;
@@ -1647,42 +1844,10 @@ namespace
                     return;
                 }
         }
-        if (ensure_directory_unlocked())
-        {
-            char* record = g_recordBuffer;
-            const size_t capacity = sizeof(g_recordBuffer);
-            size_t used = 0;
-            record[0] = 0;
-            append_record_head(record, capacity, used, category, severity,
-                expression, description, argument0, argument1, file, line, function);
-            append_game_context(record, capacity, used);
-            if (fatal || category == Category::Memory)
-                append_memory_facts(record, capacity, used);
-            if (luaStack && *luaStack)
-                append_format(record, capacity, used, "Lua stack:\r\n%s", luaStack);
-            else if (fatal)
-                append_lua_stack(record, capacity, used);
-            if (fatal)
-            {
-                append_format(record, capacity, used, "Native stack:\r\n");
-                // DbgHelp allocates; under OOM the engine's new-handler would end the process first.
-                if (category == Category::Memory || !append_symbolized_stack(nullptr, true, record, capacity, used))
-                {
-                    CONTEXT context = {};
-                    RtlCaptureContext(&context);
-                    append_raw_stack(context, record, capacity, used);
-                }
-                append_breadcrumbs(record, capacity, used);
-                append_script_load_failures(record, capacity, used);
-                append_game_log(record, capacity, used, kGameLogTailFatal);
-            }
-            else if (category == Category::Render || category == Category::Memory)
-                append_game_log(record, capacity, used, category == Category::Memory ? kGameLogTailFatal : 0);
-
-            g_lastWriteSucceeded = append_text_record(category, record);
-            if (signature && g_lastWriteSucceeded)
-                g_errorSignatures[g_nextErrorSignature++ % _countof(g_errorSignatures)] = signature;
-        }
+        g_lastWriteSucceeded = emit_report(g_reportWorkspace, category, severity,
+            expression, description, argument0, argument1, file, line, function, luaStack);
+        if (signature && g_lastWriteSucceeded)
+            g_errorSignatures[g_nextErrorSignature++ % _countof(g_errorSignatures)] = signature;
 
         ReleaseSRWLockExclusive(&g_writeLock);
         g_insideLogger = false;
@@ -1703,13 +1868,13 @@ namespace
         append_field(record, capacity, used, "Where", workspace.where);
         append_field(record, capacity, used, "Module", workspace.module);
         append_thread_context(record, capacity, used);
+        append_game_context(record, capacity, used);
         if (complete)
-        {
-            append_game_context(record, capacity, used);
             append_memory_facts(record, capacity, used);
-        }
         append_format(record, capacity, used, "%s", workspace.lua);
-        append_format(record, capacity, used, "Native stack:\r\n%s", *workspace.symbols ? workspace.symbols : workspace.stack);
+        LPCSTR stack = *workspace.symbols ? workspace.symbols : workspace.stack;
+        append_format(record, capacity, used, "Native stack:%s", *stack ? "\r\n" : " <unavailable>\r\n");
+        append_format(record, capacity, used, "%s", stack);
         if (complete)
         {
             append_format(record, capacity, used, "%s", workspace.machine);
@@ -1717,12 +1882,12 @@ namespace
             append_format(record, capacity, used, "%s", workspace.threads);
         }
         append_script_load_failures(record, capacity, used);
-        append_format(record, capacity, used, "%s", workspace.gameLog);
     }
 
     void report_crash(EXCEPTION_POINTERS* pointers, CrashWorkspace& workspace, bool& checkpoint)
     {
-        ZeroMemory(&workspace, sizeof(workspace));
+        workspace.where[0] = workspace.module[0] = workspace.stack[0] = workspace.symbols[0] = 0;
+        workspace.lua[0] = workspace.machine[0] = workspace.threads[0] = 0;
         const EXCEPTION_RECORD& exception = *pointers->ExceptionRecord;
         const DWORD code = exception.ExceptionCode;
         describe_exception(exception, workspace.error, sizeof(workspace.error));
@@ -1747,62 +1912,43 @@ namespace
         }
 
         // Keep the original fault and the game log on disk before walking optional stacks.
-        used = 0;
-        append_game_log(workspace.gameLog, sizeof(workspace.gameLog), used, kGameLogTailFatal);
+        const bool gameLogBusy = !capture_game_log(workspace.gameLog, sizeof(workspace.gameLog));
         compose_crash_record(workspace, false);
         if (!ensure_directory_unlocked())
             return;
-        HANDLE file = open_log_file(crash_category(code));
+        wchar_t path[MAX_PATH] = {};
+        HANDLE file = open_log_file(crash_category(code), path);
         if (file == INVALID_HANDLE_VALUE)
             return;
         __try
         {
-            LARGE_INTEGER start = {};
-            checkpoint = SetFilePointerEx(file, LARGE_INTEGER{}, &start, FILE_CURRENT) &&
-                write_handle_text(file, workspace.record) && FlushFileBuffers(file);
-            if (checkpoint)
-                write_session_state(kSessionRecorded);
-
-            const bool constrained = code == EXCEPTION_STACK_OVERFLOW || code == kNoMemory ||
-                (is_luajit_exception_code(code) && (code & 0xffu) == 4u);
-            if (!constrained && pointers->ContextRecord)
-            {
-                used = 0;
-                append_symbolized_stack(pointers->ContextRecord, false, workspace.symbols, sizeof(workspace.symbols),
-                    used, workspace.where, sizeof(workspace.where));
-            }
-            else if (pointers->ContextRecord)
-            {
-                // Out of stack or memory here: the helper thread walks this thread's stack with symbols.
-                used = 0;
-                HelperJob job = {};
-                job.context = pointers->ContextRecord; job.output = workspace.symbols; job.capacity = sizeof(workspace.symbols);
-                job.used = &used; job.first = workspace.where; job.firstCapacity = sizeof(workspace.where);
-                if (!run_on_helper(job))
-                    workspace.symbols[0] = 0;
-            }
-            used = 0;
-            append_lua_stack(workspace.lua, sizeof(workspace.lua), used);
-            used = 0;
-            if (!systemFault)
-                append_machine_state(pointers, workspace.machine, sizeof(workspace.machine), used);
-            used = 0;
-            if (!constrained && code != kHeapCorruption) // a broken heap: no more DbgHelp work than the main stack
-                append_other_threads(workspace.threads, sizeof(workspace.threads), used);
-            if (!*workspace.gameLog)
-            {
-                // The history lock may have been busy when we wrote the checkpoint.
-                used = 0;
-                append_game_log(workspace.gameLog, sizeof(workspace.gameLog), used, kGameLogTailFatal);
-            }
-            compose_crash_record(workspace, true);
-
-            // This incident owns the file. Keep the flushed checkpoint if optional diagnostics faulted.
-            if (SetFilePointerEx(file, start, nullptr, FILE_BEGIN) && write_handle_text(file, workspace.record) &&
-                SetEndOfFile(file) && FlushFileBuffers(file) && !checkpoint)
-                write_session_state(kSessionRecorded);
+            checkpoint = write_report_body(file, workspace.record, workspace.gameLog);
         }
         __finally { CloseHandle(file); }
+
+        const bool constrained = code == EXCEPTION_STACK_OVERFLOW || code == kNoMemory ||
+            (is_luajit_exception_code(code) && (code & 0xffu) == 4u);
+        if (!constrained && pointers->ContextRecord)
+        {
+            used = 0;
+            append_symbolized_stack(pointers->ContextRecord, false, workspace.symbols, sizeof(workspace.symbols),
+                used, workspace.where, sizeof(workspace.where));
+        }
+        else if (pointers->ContextRecord)
+            // Out of stack or memory here: the helper thread walks this thread's stack with symbols.
+            symbolize_on_helper(*pointers->ContextRecord, workspace);
+        used = 0;
+        append_lua_stack(workspace.lua, sizeof(workspace.lua), used);
+        used = 0;
+        if (!systemFault)
+            append_machine_state(pointers, workspace.machine, sizeof(workspace.machine), used);
+        used = 0;
+        if (!constrained && code != kHeapCorruption) // a broken heap: no more DbgHelp work than the main stack
+            append_other_threads(workspace.threads, sizeof(workspace.threads), used);
+        if (gameLogBusy)
+            capture_game_log(workspace.gameLog, sizeof(workspace.gameLog));
+        compose_crash_record(workspace, true);
+        replace_crash_record(path, workspace.record, workspace.gameLog);
     }
 
     void report_simultaneous_crash(EXCEPTION_POINTERS* pointers)
@@ -1821,6 +1967,7 @@ namespace
         append_field(record, sizeof(record), used, "Error", error);
         append_field(record, sizeof(record), used, "Where", where);
         append_thread_context(record, sizeof(record), used);
+        append_game_context(record, sizeof(record), used);
         append_text_record(crash_category(pointers->ExceptionRecord->ExceptionCode), record);
     }
 
@@ -1963,196 +2110,18 @@ namespace
         }
     }
 
-    // Event data as text: strings as they are, numbers in hex, the way Application Error writes them.
-    void event_value_text(const EVT_VARIANT& value, char* output, size_t capacity)
+    BOOL CALLBACK initialize_helper(PINIT_ONCE, PVOID, PVOID*)
     {
-        *output = 0;
-        switch (value.Type & EVT_VARIANT_TYPE_MASK)
-        {
-        case EvtVarTypeString:
-            if (value.StringVal)
-                WideCharToMultiByte(CP_UTF8, 0, value.StringVal, -1, output, int(capacity), nullptr, nullptr);
-            break;
-        case EvtVarTypeUInt16: _snprintf_s(output, capacity, _TRUNCATE, "%x", value.UInt16Val); break;
-        case EvtVarTypeUInt32: case EvtVarTypeHexInt32: _snprintf_s(output, capacity, _TRUNCATE, "%lx", value.UInt32Val); break;
-        case EvtVarTypeUInt64: case EvtVarTypeHexInt64: case EvtVarTypeFileTime:
-            _snprintf_s(output, capacity, _TRUNCATE, "%llx", value.UInt64Val); break;
-        }
-    }
-
-    bool hex_equals(LPCSTR text, ULONGLONG value)
-    {
-        if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X'))
-            text += 2;
-        char* end = nullptr;
-        return *text && _strtoui64(text, &end, 16) == value && end && !*end;
-    }
-
-    // Application Error writes the process id and creation time in decimal on Windows 11, in hex before.
-    bool number_equals(LPCSTR text, ULONGLONG value)
-    {
-        char* end = nullptr;
-        return hex_equals(text, value) || (*text && _strtoui64(text, &end, 10) == value && end && !*end);
-    }
-
-    struct PreviousCrash
-    {
-        char values[16][256];
-        DWORD count;
-    };
-
-    // Match the pid and creation time to exclude crashes of other processes.
-    bool find_previous_event(const SessionMarker& previous, PreviousCrash& found)
-    {
-        const EVT_HANDLE query = EvtQuery(nullptr, L"Application",
-            L"*[System[EventID=1000 and TimeCreated[timediff(@SystemTime) <= 1209600000]]]",
-            EvtQueryChannelPath | EvtQueryReverseDirection);
-        if (!query)
-            return false;
-        const EVT_HANDLE userContext = EvtCreateRenderContext(0, nullptr, EvtRenderContextUser);
-        static BYTE buffer[65536];
-        bool matched = false;
-        EVT_HANDLE events[16] = {};
-        DWORD returned = 0;
-        for (int batch = 0; !matched && batch < 32 && EvtNext(query, 16, events, 0, 0, &returned); ++batch)
-        {
-            for (DWORD index = 0; index < returned; ++index)
-            {
-                DWORD size = 0, count = 0;
-                if (!matched && EvtRender(userContext, events[index], EvtRenderEventValues, sizeof(buffer), buffer, &size, &count))
-                {
-                    const auto values = reinterpret_cast<const EVT_VARIANT*>(buffer);
-                    found.count = count < 16 ? count : 16;
-                    bool pid = false, created = false;
-                    for (DWORD value = 0; value < found.count; ++value)
-                    {
-                        event_value_text(values[value], found.values[value], sizeof(found.values[value]));
-                        pid = pid || number_equals(found.values[value], previous.pid);
-                        created = created || number_equals(found.values[value], previous.created);
-                    }
-                    matched = pid && created;
-                }
-                EvtClose(events[index]);
-            }
-        }
-        EvtClose(userContext);
-        EvtClose(query);
-        return matched;
-    }
-
-    void describe_previous_address(DWORD64 address, char* output, size_t capacity)
-    {
-        LogStackWalker walker;
-        walker.describe_address(address, output, capacity);
-    }
-
-    // Only a crash Windows recorded: an end from outside (Task Manager, power loss) or a closed hang is no
-    // bug report. Returns false when there is nothing to write.
-    bool compose_previous_session_record(const PreviousCrash& event, char* record, size_t capacity)
-    {
-        size_t used = 0;
-        if (event.count >= 8)
-        {
-            // AppName, AppVersion, AppTimeStamp, ModuleName, ModuleVersion, ModuleTimeStamp, ExceptionCode, FaultingOffset
-            const auto& v = event.values;
-            const DWORD code = DWORD(_strtoui64(v[6], nullptr, 16));
-            const ULONGLONG offset = _strtoui64(v[7], nullptr, 16);
-            append_format(record, capacity, used,
-                "\r\n==== CRASH (previous session: Windows ended the game without letting the engine record it) ====\r\n");
-            char error[256] = {};
-            _snprintf_s(error, sizeof(error), _TRUNCATE, "%s (0x%08lX)", exception_name(code), code);
-            append_field(record, capacity, used, "Error", error);
-            char where[1024] = {};
-            size_t whereUsed = 0;
-            append_format(where, sizeof(where), whereUsed, "%s+0x%llX", v[3], offset);
-            // The same build as now: the address resolves with this session's symbols.
-            char process[MAX_PATH] = {};
-            GetModuleFileNameA(nullptr, process, DWORD(sizeof(process)));
-            const auto base = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
-            const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
-            if (!_stricmp(v[3], path_basename(process)) && hex_equals(v[5], nt->FileHeader.TimeDateStamp) &&
-                offset < nt->OptionalHeader.SizeOfImage && TryBeginSymbolWork())
-            {
-                char symbol[768] = {};
-                __try { describe_previous_address(reinterpret_cast<DWORD64>(base) + offset, symbol, sizeof(symbol)); }
-                __except (EXCEPTION_EXECUTE_HANDLER) { *symbol = 0; }
-                EndSymbolWork();
-                if (*symbol)
-                {
-                    whereUsed = 0;
-                    append_format(where, sizeof(where), whereUsed, "%s [%s+0x%llX]", symbol, v[3], offset);
-                }
-            }
-            append_field(record, capacity, used, "Where", where);
-            char module[512] = {};
-            _snprintf_s(module, sizeof(module), _TRUNCATE, "%s, PE timestamp 0x%s", v[3], v[5]); // its version looks like an IP to the sanitizer
-            append_field(record, capacity, used, "Module", module);
-            append_field(record, capacity, used, "Note", code == 0xC0000409 ?
-                "a fast-fail: the C runtime or Windows found broken state (a stack buffer overrun, an invalid "
-                "parameter, a failed security check) and ended the process at once, past every crash handler" :
-                "the engine's crash handler did not run: another program replaced it, or the process died inside it");
-            return true;
-        }
-        return false;
-    }
-
-    DWORD WINAPI previous_session_thread(LPVOID)
-    {
-        // Windows Error Reporting writes its event a few seconds after the process died.
-        static PreviousCrash event = {};
-        bool found = false;
-        for (int attempt = 0; attempt < 3 && !(found = find_previous_event(g_previousSession, event)); ++attempt)
-            Sleep(3000);
-        static char record[8192];
-        if (!found || !compose_previous_session_record(event, record, sizeof(record)))
-            return 0;
-        const DWORD code = DWORD(_strtoui64(event.values[6], nullptr, 16));
-        append_text_record(crash_category(code), record);
-        return 0;
-    }
-
-    BOOL CALLBACK start_session(PINIT_ONCE, PVOID, PVOID*)
-    {
-        wchar_t appData[MAX_PATH] = {};
-        if (!*g_directoryWide)
-            return TRUE;
-        wcscpy_s(appData, g_directoryWide);
-        if (wchar_t* slash = wcsrchr(appData, L'\\'))
-            *slash = 0; // ...\QUARK-ENGINE: the marker is no log, it stays out of the ERROR folder
-        if (_snwprintf_s(g_sessionPath, _countof(g_sessionPath), _TRUNCATE, L"%s\\error-session.bin", appData) < 0)
-            return TRUE;
-
-        HANDLE file = CreateFileW(g_sessionPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file != INVALID_HANDLE_VALUE)
-        {
-            DWORD read = 0;
-            if (!ReadFile(file, &g_previousSession, sizeof(g_previousSession), &read, nullptr) || read != sizeof(g_previousSession) ||
-                g_previousSession.magic != kSessionMagic)
-                g_previousSession = {};
-            CloseHandle(file);
-        }
-
-        FILETIME created = {}, exited = {}, kernel = {}, user = {};
-        GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
-        g_session = { kSessionMagic, GetCurrentProcessId(),
-            ULONGLONG(created.dwHighDateTime) << 32 | created.dwLowDateTime, kSessionRunning };
-        write_session_state(kSessionRunning);
-        atexit(clean_session_exit);
-
-        if (g_previousSession.magic && g_previousSession.state != kSessionRecorded)
-            if (HANDLE thread = CreateThread(nullptr, 0, previous_session_thread, nullptr, 0, nullptr))
-                CloseHandle(thread);
-
         // Created now: at the time of a crash a new thread could wait on the loader lock the failing thread holds.
         static HANDLE requests[2] = { CreateEventW(nullptr, FALSE, FALSE, nullptr), CreateEventW(nullptr, FALSE, FALSE, nullptr) };
-        g_helperDone = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        g_helperDone = CreateEventW(nullptr, TRUE, TRUE, nullptr);
         HANDLE thread = requests[0] && requests[1] && g_helperDone ?
             CreateThread(nullptr, 256 * 1024, helper_thread, requests, 0, nullptr) : nullptr;
         if (thread)
         {
             g_helperRequest = requests[0];
             g_caughtRequest = requests[1];
+            atexit(wait_for_caught_record);
             CloseHandle(thread);
         }
         return TRUE;
@@ -2165,15 +2134,9 @@ void Initialize()
     InitOnceExecuteOnce(&g_privacyOnce, initialize_privacy, nullptr, nullptr);
     AcquireSRWLockExclusive(&g_writeLock);
     ensure_directory_unlocked();
-    if (!*g_buildIdentity)
-    {
-        format_image_identity(GetModuleHandleA(nullptr), g_buildIdentity, sizeof(g_buildIdentity));
-        if (char* age = strstr(g_buildIdentity, "} age ")) // the header names the build by its PDB GUID alone
-            age[1] = 0;
-    }
     ReleaseSRWLockExclusive(&g_writeLock);
     if (IsEnabled())
-        InitOnceExecuteOnce(&g_sessionOnce, start_session, nullptr, nullptr);
+        InitOnceExecuteOnce(&g_helperOnce, initialize_helper, nullptr, nullptr);
     SetLastError(lastError);
 }
 
@@ -2194,11 +2157,13 @@ ObjectScope::~ObjectScope()
 
 void SetContext(Context item, LPCSTR value)
 {
+    AcquireSRWLockExclusive(&g_contextLock);
     switch (item)
     {
     case Context::Level: copy_text(g_contextLevel, sizeof(g_contextLevel), value); break;
     case Context::Save: copy_text(g_contextSave, sizeof(g_contextSave), value); break;
     }
+    ReleaseSRWLockExclusive(&g_contextLock);
 }
 
 void ReportCaughtException(LPCSTR where)
@@ -2239,6 +2204,7 @@ void ReportCaughtException(LPCSTR where)
     append_machine_state(&pointers, job.machine, sizeof(job.machine), used);
     used = 0;
     append_breadcrumbs(job.events, sizeof(job.events), used);
+    capture_game_log(job.gameLog, sizeof(job.gameLog));
     CONTEXT copy = *context;
     job.count = capture_frames(copy, job.frames, kStackFrameLimit);
     g_insideLogger = false;
@@ -2340,8 +2306,6 @@ void Report(
 
     if (severity == Severity::Fatal)
     {
-        if (g_lastWriteSucceeded)
-            write_session_state(kSessionRecorded);
         char source[512] = {}, event[160] = {};
         format_source_path(file, source, sizeof(source));
         _snprintf_s(event, sizeof(event), _TRUNCATE, "fatal error at %s:%d", source, line);
@@ -2367,8 +2331,8 @@ void ReportUnhandledException(void* exceptionPointers)
             char note[256] = {};
             _snprintf_s(note, sizeof(note), _TRUNCATE,
                 "\r\n==== CRASH 0x%08lX: the logger failed while recording it; a record above may be incomplete ====\r\n", code);
-            if (!checkpoint && append_text_record(crash_category(code), note))
-                write_session_state(kSessionRecorded);
+            if (!checkpoint)
+                append_text_record(crash_category(code), note);
         }
         InterlockedExchange(&g_crashWorkspaceInUse, 0);
     }
@@ -2426,7 +2390,7 @@ void ReportRenderFailure(long result, long removedReason, LPCSTR expression, LPC
 {
     if (!IsEnabled()) return;
     const DWORD lastError = GetLastError();
-    FailureCodeScope code(result, removedReason, true);
+    FailureCodeScope code(result, removedReason, FAILED(removedReason));
     write_record(Category::Render, Severity::Error, expression, "DX11 API failed",
         nullptr, nullptr, file, line, function, nullptr);
     SetLastError(lastError);

@@ -109,12 +109,15 @@ void CGroupHierarchyHolder::register_in_group_senses(CEntity* member)
 	}
 }
 
-void CGroupHierarchyHolder::unregister_in_group(CEntity* member)
+bool CGroupHierarchyHolder::unregister_in_group(CEntity* member)
 {
 	VERIFY(member);
 	MEMBER_REGISTRY::iterator I = std::find(m_members.begin(), m_members.end(), member);
-	VERIFY3(I != m_members.end(), "Specified group member cannot be found", *member->cName());
+	if (I == m_members.end())
+		return false;
+
 	m_members.erase(I);
+	return true;
 }
 
 void CGroupHierarchyHolder::unregister_in_squad(CEntity* member)
@@ -183,7 +186,9 @@ void CGroupHierarchyHolder::register_member(CEntity* member)
 
 void CGroupHierarchyHolder::unregister_member(CEntity* member)
 {
-	unregister_in_group(member);
+	if (!unregister_in_group(member))
+		return;
+
 	unregister_in_squad(member);
 	unregister_in_agent_manager(member);
 	unregister_in_group_senses(member);

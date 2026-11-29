@@ -2,6 +2,28 @@
 
 **English** & [Русский](CHANGELOG.ru.md)
 
+VER 1.5.3 [BUG FIXES]
+
+NEW:
+
+- Added QUARK-PANEL to ImGui
+- Added the ability to bind the opening of QUARK-PANEL through ImGui to a desired key or key combination
+- Added Geometry Overdraw to ImGui
+
+FIXES:
+
+- Fixed a crash when refreshing a trader's inventory if an item's class is not specified
+- Fixed a crash when equipping a modified weapon if its model lacks a shell ejection point
+- Fixed a crash when picking up a weapon again after removing its scope while holding it
+- Fixed a data race that could cause a crash when changing a model's texture or shader during rendering
+- Fixed errors in reading text animations, console commands, and filters
+- Fixed errors related to 64-bit address handling and third-party libraries
+- Fixed a race condition during NPC updates that could cause a crash when Lua scripts were executed concurrently
+- Fixed a rare crash related to the NPC memory system in mutants
+- Fixed excessive culling of distant vegetation
+- Fixed some issues in the engine's error logger and updated it to version 2.4
+- Ported some fixes from [xray-monolith 2026.11.27](https://github.com/themrdemonized/xray-monolith/releases/tag/2026.11.27)
+
 VER 1.5.2 [BUG FIXES & PERFORMANCE]
 
 NEW:

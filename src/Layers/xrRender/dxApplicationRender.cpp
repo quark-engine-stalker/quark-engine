@@ -4,6 +4,9 @@
 #include "../xrRenderDX10/dx10LowLatency.h"
 #include "../../xrEngine/GameFont.h"
 
+#include <algorithm>
+#include <cfloat>
+
 void draw_multiline_text(CGameFont* F, float fTargetWidth, LPCSTR pszText);
 
 void dxApplicationRender::Copy(IApplicationRender& _in)
@@ -229,9 +232,9 @@ void dxApplicationRender::load_draw_internal(CApplication& owner)
 	owner.pFontSystem->SetAligment(CGameFont::alCenter);
 	back_size.set(_w / 2, 622.0f * k.y);
 	owner.pFontSystem->OutSet(back_size.x, back_size.y);
-	owner.pFontSystem->OutNext(owner.ls_header);
+	draw_multiline_text(owner.pFontSystem, FLT_MAX, owner.ls_header);
 	owner.pFontSystem->OutNext("");
-	owner.pFontSystem->OutNext(owner.ls_tip_number);
+	draw_multiline_text(owner.pFontSystem, FLT_MAX, owner.ls_tip_number);
 
 	float fTargetWidth = 600.0f * k.x * (b_ws ? 0.8f : 1.0f);
 	draw_multiline_text(owner.pFontSystem, fTargetWidth, owner.ls_tip);
@@ -317,36 +320,38 @@ void parse_word(LPCSTR str, CGameFont* font, float& length, LPCSTR& next_word)
 
 void draw_multiline_text(CGameFont* F, float fTargetWidth, LPCSTR pszText)
 {
-	if (!pszText || xr_strlen(pszText) == 0)
+	if (!pszText)
 		return;
 
-	LPCSTR ch = pszText;
-	float curr_word_len = 0.0f;
-	LPCSTR next_word = NULL;
-
-	float curr_len = 0.0f;
-	string512 buff;
-	buff[0] = 0;
-	while (*ch)
+	constexpr ptrdiff_t maxLineBytes = sizeof(string1024) - 1; // CGameFont's queued string capacity
+	LPCSTR line = pszText;
+	LPCSTR next = line;
+	float lineWidth = 0.0f;
+	while (*next)
 	{
-		parse_word(ch, F, curr_word_len, next_word);
-		if (curr_len + curr_word_len > fTargetWidth)
+		LPCSTR word = next;
+		float wordWidth = 0.0f;
+		parse_word(word, F, wordWidth, next);
+		if (word != line && (lineWidth + wordWidth > fTargetWidth || next - line > maxLineBytes))
 		{
-			F->OutNext(buff);
-			curr_len = 0.0f;
-			buff[0] = 0;
+			F->OutNext("%.*s", int(word - line), line);
+			line = word;
+			lineWidth = 0.0f;
 		}
-		else
+
+		while (next - line > maxLineBytes)
 		{
-			curr_len += curr_word_len;
-			strncpy_s(buff + xr_strlen(buff), sizeof(buff) - xr_strlen(buff), ch, next_word - ch);
-			ch = next_word;
+			LPCSTR end = line + maxLineBytes;
+			if (F->IsMultibyte())
+			{
+				wide_char offsets[MAX_MB_CHARS];
+				const auto count = mbhMulti2Wide(nullptr, offsets, MAX_MB_CHARS, line);
+				end = line + *(std::upper_bound(offsets, offsets + count, wide_char(maxLineBytes)) - 1);
+			}
+			F->OutNext("%.*s", int(end - line), line);
+			line = end;
 		}
-		if (0 == *next_word) //end of text
-		{
-			strncpy_s(buff + xr_strlen(buff), sizeof(buff) - xr_strlen(buff), ch, next_word - ch);
-			F->OutNext(buff);
-			break;
-		}
+		lineWidth += wordWidth;
 	}
+	F->OutNext("%.*s", int(next - line), line);
 }

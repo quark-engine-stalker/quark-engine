@@ -111,6 +111,7 @@ enum EGameActions
 
 	kCAM_AUTOAIM,
 	kEDITOR,
+	kQUARK_PANEL,
 
 	kLASTACTION,
 	kNOTBINDED,
@@ -161,6 +162,7 @@ struct _binding
 {
 	_action* m_action;
 	_keyboard* m_keyboard[2];
+	u8 m_modifiers[2];
 };
 
 extern _binding g_key_bindings[];
@@ -168,6 +170,11 @@ extern _binding g_key_bindings[];
 bool is_binded(EGameActions action_id, int dik);
 int get_action_dik(EGameActions action_id, int idx = -1);
 EGameActions get_binded_action(int dik);
+EGameActions get_binded_action_on_press(int dik);
+
+enum class panel_shortcut_result { ok, invalid, occupied };
+panel_shortcut_result set_panel_shortcut(int slot, int dik, u8 modifiers);
+xr_string panel_shortcut_label(int slot);
 
 extern void CCC_RegisterInput();
 

@@ -1039,7 +1039,7 @@ void game_sv_mp::OnVoteStart(LPCSTR VoteCommand, ClientID sender)
 	if (!IsVotingEnabled()) return;
 	char CommandName[256];
 	CommandName[0] = 0;
-	char CommandParams[256];
+	char CommandParams[256] = "";
 	CommandParams[0] = 0;
 	string1024 resVoteCommand = "";
 
@@ -1087,18 +1087,15 @@ void game_sv_mp::OnVoteStart(LPCSTR VoteCommand, ClientID sender)
 		}
 		else if (!stricmp(votecommands[i].name, "changemap"))
 		{
-			string256 LevelName;
-			string256 LevelVersion;
+			string256 LevelName = "";
+			string256 LevelVersion = "";
 			sscanf_s(CommandParams, "%255s %255s",
-			         LevelName, sizeof(LevelName),
-			         LevelVersion, sizeof(LevelVersion)
+			         LevelName, static_cast<unsigned>(sizeof(LevelName)),
+			         LevelVersion, static_cast<unsigned>(sizeof(LevelVersion))
 			);
 #ifdef DEBUG
 			Msg("--- Starting vote for changing level to: %s[%s]", LevelName, LevelVersion);
 #endif // #ifdef DEBUG
-			LevelName[255] = 0;
-			LevelVersion[255] = 0;
-
 			LPCSTR sv_vote_command = NULL;
 			STRCONCAT(sv_vote_command, votecommands[i].command, " ", LevelName, " ", LevelVersion);
 			m_pVoteCommand = sv_vote_command;

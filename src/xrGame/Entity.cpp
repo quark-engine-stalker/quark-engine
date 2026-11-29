@@ -78,13 +78,12 @@ void CEntity::Die(CObject* who)
 	set_ready_to_save();
 	SetfHealth(-1.f);
 
-	if (IsGameTypeSingle())
+	if (m_registered_member)
 	{
-		VERIFY(m_registered_member);
+		m_registered_member = false;
+		if (IsGameTypeSingle())
+			Level().seniority_holder().team(g_Team()).squad(g_Squad()).group(g_Group()).unregister_member(this);
 	}
-	m_registered_member = false;
-	if (IsGameTypeSingle())
-		Level().seniority_holder().team(g_Team()).squad(g_Squad()).group(g_Group()).unregister_member(this);
 }
 
 //обновление состояния
@@ -387,23 +386,23 @@ void CEntity::ChangeTeam(int team, int squad, int group)
 {
 	if ((team == g_Team()) && (squad == g_Squad()) && (group == g_Group())) return;
 
-	VERIFY2(g_Alive(), "Try to change team of a dead object");
-
-	if (IsGameTypeSingle())
+	const bool registered = m_registered_member;
+	if (registered)
 	{
-		VERIFY(m_registered_member);
+		VERIFY2(g_Alive(), "Try to change team of a dead object");
+		on_before_change_team();
+		Level().seniority_holder().team(g_Team()).squad(g_Squad()).group(g_Group()).unregister_member(this);
 	}
-	// remove from current team
-	on_before_change_team();
-	Level().seniority_holder().team(g_Team()).squad(g_Squad()).group(g_Group()).unregister_member(this);
 
 	id_Team = team;
 	id_Squad = squad;
 	id_Group = group;
 
-	// add to new team
-	Level().seniority_holder().team(g_Team()).squad(g_Squad()).group(g_Group()).register_member(this);
-	on_after_change_team();
+	if (registered)
+	{
+		Level().seniority_holder().team(g_Team()).squad(g_Squad()).group(g_Group()).register_member(this);
+		on_after_change_team();
+	}
 }
 
 //--DSR-- HeatVision_start

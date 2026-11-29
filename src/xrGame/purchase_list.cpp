@@ -30,8 +30,16 @@ void CPurchaseList::process(CInifile& ini_file, LPCSTR section, CInventoryOwner&
 		if (!(*I).second.size())
 			continue;
 
-		if (!pSettings->section_exist((*I).first))
+		const LPCSTR item_section = *I->first;
+		if (!pSettings->section_exist(item_section))
 			continue;
+
+		LPCSTR item_class = nullptr;
+		if (!pSettings->r_section(item_section).line_exist("class", &item_class) || !item_class || !*item_class)
+		{
+			Msg("! [trade] Skipping [%s] in [%s]: item has no class", item_section, section);
+			continue;
+		}
 
 		//VERIFY3				((*I).second.size(),"PurchaseList : cannot handle lines in section without values",section);
 		string256 temp0, temp1;

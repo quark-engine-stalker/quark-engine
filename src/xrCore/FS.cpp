@@ -162,7 +162,47 @@ void* FileDownload(LPCSTR file_name, const int& file_handle, u32& file_size)
 	return (buffer);
 }
 
-void* FileDownload(LPCSTR file_name, u32* buffer_size)
+static void capture_loose_file_origin(HANDLE handle, shared_str& origin)
+{
+	wchar_t path[2048];
+	const DWORD length = GetFinalPathNameByHandleW(handle, path, _countof(path), FILE_NAME_NORMALIZED);
+	if (!length || length >= _countof(path))
+		return;
+
+	// Keep only the package name from the resolved path. Installation paths
+	// and user directories must never become part of a crash report.
+	for (const wchar_t* part = wcschr(path, L'\\'); part; part = wcschr(part + 1, L'\\'))
+	{
+		if (_wcsnicmp(part, L"\\gamedata\\", 10) != 0)
+			continue;
+		const wchar_t* folder = part;
+		while (folder > path && folder[-1] != L'\\')
+			--folder;
+		const int folder_length = static_cast<int>(part - folder);
+		if (!folder_length)
+			continue;
+		if (folder - path >= 6 && _wcsnicmp(folder - 6, L"\\mods\\", 6) == 0)
+		{
+			char label[1024] = "mod: ";
+			constexpr int prefix = sizeof("mod: ") - 1;
+			const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+				folder, folder_length, label + prefix, sizeof(label) - prefix - 1, nullptr, nullptr);
+			if (bytes)
+			{
+				label[prefix + bytes] = 0;
+				origin = label;
+				return;
+			}
+		}
+		else if (folder_length == 9 && _wcsnicmp(folder, L"overwrite", 9) == 0)
+		{
+			origin = "MO2 overwrite";
+			return;
+		}
+	}
+}
+
+void* FileDownload(LPCSTR file_name, u32* buffer_size, shared_str* origin)
 {
 	int file_handle;
 	R_ASSERT3(
@@ -171,6 +211,8 @@ void* FileDownload(LPCSTR file_name, u32* buffer_size)
 		file_name
 	);
 
+	if (origin)
+		capture_loose_file_origin(reinterpret_cast<HANDLE>(_get_osfhandle(file_handle)), *origin);
 	return (FileDownload(file_name, file_handle, *buffer_size));
 }
 
@@ -550,9 +592,9 @@ CPackReader::~CPackReader()
 };
 //---------------------------------------------------
 // file stream
-CFileReader::CFileReader(const char* name)
+CFileReader::CFileReader(const char* name, shared_str* origin)
 {
-	data = (char*)FileDownload(name, (u32*)&Size);
+	data = (char*)FileDownload(name, (u32*)&Size, origin);
 	Pos = 0;
 };
 
@@ -604,7 +646,7 @@ CVirtualFileRW::~CVirtualFileRW()
 	CloseHandle(hSrcFile);
 }
 
-CVirtualFileReader::CVirtualFileReader(const char* cFileName)
+CVirtualFileReader::CVirtualFileReader(const char* cFileName, shared_str* origin)
 {
 	// Open the file
 	hSrcFile = CreateFile(cFileName, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
@@ -617,6 +659,8 @@ CVirtualFileReader::CVirtualFileReader(const char* cFileName)
 
 	data = (char*)MapViewOfFile(hSrcMap, FILE_MAP_READ, 0, 0, 0);
 	R_ASSERT3(data, cFileName, Debug.error2string(GetLastError()));
+	if (origin)
+		capture_loose_file_origin(hSrcFile, *origin);
 
 #ifdef FS_DEBUG
     register_file_mapping(data, Size, cFileName);

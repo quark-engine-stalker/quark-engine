@@ -32,6 +32,7 @@ extern CActor* g_actor;
 
 void CMonsterEnemyMemory::update()
 {
+	xrCriticalSectionGuard memory_guard(m_objects_lock);
 	VERIFY(monster->g_Alive());
 
 	CMonsterHitMemory& monster_hit_memory = monster->HitMemory;
@@ -141,6 +142,7 @@ void CMonsterEnemyMemory::update()
 
 void CMonsterEnemyMemory::add_enemy(const CEntityAlive* enemy)
 {
+	xrCriticalSectionGuard memory_guard(m_objects_lock);
 	SMonsterEnemy enemy_info;
 	enemy_info.position = enemy->Position();
 	enemy_info.vertex = enemy->ai_location().level_vertex_id();
@@ -162,6 +164,7 @@ void CMonsterEnemyMemory::add_enemy(const CEntityAlive* enemy)
 
 void CMonsterEnemyMemory::add_enemy(const CEntityAlive* enemy, const Fvector& pos, u32 vertex, u32 time)
 {
+	xrCriticalSectionGuard memory_guard(m_objects_lock);
 	SMonsterEnemy enemy_info;
 	enemy_info.position = pos;
 	enemy_info.vertex = vertex;
@@ -207,6 +210,7 @@ void CMonsterEnemyMemory::remove_non_actual()
 
 const CEntityAlive* CMonsterEnemyMemory::get_enemy()
 {
+	xrCriticalSectionGuard memory_guard(m_objects_lock);
 	ENEMIES_MAP_IT it = find_best_enemy();
 	if (it != m_objects.end()) return it->first;
 	return (0);
@@ -214,6 +218,7 @@ const CEntityAlive* CMonsterEnemyMemory::get_enemy()
 
 const CEntityAlive* CMonsterEnemyMemory::get_enemy(SMonsterEnemy& enemy_info)
 {
+	xrCriticalSectionGuard memory_guard(m_objects_lock);
 	enemy_info.time = 0;
 
 	ENEMIES_MAP_IT it = find_best_enemy();
@@ -228,6 +233,7 @@ const CEntityAlive* CMonsterEnemyMemory::get_enemy(SMonsterEnemy& enemy_info)
 
 SMonsterEnemy CMonsterEnemyMemory::get_enemy_info()
 {
+	xrCriticalSectionGuard memory_guard(m_objects_lock);
 	SMonsterEnemy ret_val;
 	ret_val.time = 0;
 
@@ -264,6 +270,7 @@ ENEMIES_MAP_IT CMonsterEnemyMemory::find_best_enemy()
 
 bool CMonsterEnemyMemory::remove_links(CObject* O)
 {
+	xrCriticalSectionGuard memory_guard(m_objects_lock);
 	for (ENEMIES_MAP_IT I = m_objects.begin(); I != m_objects.end(); ++I)
 	{
 		if ((*I).first == O)

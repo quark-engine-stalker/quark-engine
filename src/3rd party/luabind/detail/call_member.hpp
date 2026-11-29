@@ -327,6 +327,7 @@ namespace luabind
             luabind::detail::proxy_member_caller<R, const Args*...>
         >;
 
+        detail::prepare_lua_call(obj.lua_state());
         obj.pushvalue();
         lua_pushstring(obj.lua_state(), name);
         lua_gettable(obj.lua_state(), -2);

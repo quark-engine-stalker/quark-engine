@@ -408,7 +408,11 @@ namespace luabind
 		bool is_valid() const { return ref_.is_valid(); }
 	
 		lua_State* lua_state() const { return L_; }
-		void pushvalue() const { ref_.get(L_); }
+		void pushvalue() const
+		{
+			detail::prepare_lua_call(L_);
+			ref_.get(L_);
+		}
 
 		void reset()
 		{

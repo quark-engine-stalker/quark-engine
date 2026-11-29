@@ -331,6 +331,7 @@ namespace luabind
             luabind::detail::proxy_function_caller<Ret, const Args*...>
         >;
 
+        detail::prepare_lua_call(L);
         lua_pushstring(L, name);
         lua_gettable(L, (-10002));
 
@@ -346,6 +347,7 @@ namespace luabind
             luabind::detail::proxy_function_caller<Ret, const Args*...>
         >;
 
+        detail::prepare_lua_call(obj.lua_state());
         obj.pushvalue();
         return proxy_type(obj.lua_state(), 1, &detail::pcall, std::make_tuple(&args...));
     }
@@ -361,6 +363,7 @@ namespace luabind
             luabind::detail::proxy_function_caller<Ret, const Args*...>
         >;
 
+        detail::prepare_lua_call(L);
         lua_pushstring(L, name);
         lua_gettable(L, (-10002));
 
@@ -376,6 +379,7 @@ namespace luabind
             luabind::detail::proxy_function_caller<Ret, const Args*...>
         >;
 
+        detail::prepare_lua_call(obj.lua_state());
         obj.pushvalue();
         return proxy_type(obj.lua_state(), 1, &detail::resume_impl, std::make_tuple(&args...));
     }
@@ -389,6 +393,7 @@ namespace luabind
             luabind::detail::proxy_function_caller<Ret, const Args*...>
         >;
 
+        detail::prepare_lua_call(L);
         return proxy_type(L, 0, &detail::resume_impl, std::make_tuple(&args...));
     }
 }

@@ -5,6 +5,14 @@
 #include "StateManager/dx10StateManager.h"
 #include "StateManager/dx10ShaderResourceStateCache.h"
 
+namespace geometry_overdraw
+{
+	extern bool capture;
+	bool begin(bool enabled);
+	void present();
+	void draw(UINT count, UINT start, INT base_vertex, bool indexed);
+}
+
 IC void CBackend::set_xform(u32 ID, const Fmatrix& M)
 {
 	stat.xforms ++;
@@ -302,6 +310,8 @@ IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV, 
 	//	Msg("DrawIndexed: Start");
 	//	Msg("iIndexCount=%d, startI=%d, baseV=%d", iIndexCount, startI, baseV);
 	HW.pContext->DrawIndexed(iIndexCount, startI, baseV);
+	if (geometry_overdraw::capture && (T == D3DPT_TRIANGLELIST || T == D3DPT_TRIANGLESTRIP))
+		geometry_overdraw::draw(iIndexCount, startI, baseV, true);
 	//	Msg("DrawIndexed: End\n");
 
 	PGO(Msg("PGO:DIP:%dv/%df",countV,PC));
@@ -334,6 +344,8 @@ IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 startV, u32 PC)
 	//	Msg("iVertexCount=%d, startV=%d", iVertexCount, startV);
 	//CHK_DX				(HW.pDevice->DrawPrimitive(T, startV, PC));
 	HW.pContext->Draw(iVertexCount, startV);
+	if (geometry_overdraw::capture && (T == D3DPT_TRIANGLELIST || T == D3DPT_TRIANGLESTRIP))
+		geometry_overdraw::draw(iVertexCount, startV, 0, false);
 	//	Msg("Draw: End\n");
 	PGO(Msg("PGO:DIP:%dv/%df",3*PC,PC));
 }

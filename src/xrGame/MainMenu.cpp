@@ -368,7 +368,7 @@ void CMainMenu::IR_OnKeyboardPress(int dik)
 {
 	if (!IsActive()) return;
 
-	switch (get_binded_action(dik))
+	switch (get_binded_action_on_press(dik))
 	{
 	case kCONSOLE:
 		Console->Show();
@@ -379,19 +379,11 @@ void CMainMenu::IR_OnKeyboardPress(int dik)
 		return;
 
 	case kEDITOR:
-		if (!Device.imgui_shown())
-		{
-			Device.imgui().Show();
-			return;
-		}
+		Device.imgui().ToggleEditor();
+		return;
 
-		if (!Device.imgui().is_input())
-		{
-			Device.imgui().EnableInput();
-			return;
-		}
-
-		Device.imgui().Show(false);
+	case kQUARK_PANEL:
+		Device.imgui().ToggleMTPanelShortcut(dik);
 		return;
 	}
 

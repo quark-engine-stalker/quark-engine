@@ -402,9 +402,6 @@ void CDetailManager::Unload()
 	xr_free(dtSlots); // heap-owned wide slot array (was a VFS alias pre-v4)
 }
 
-extern ECORE_API float r_ssaDISCARD;
-
-
 // One row of the level-1 cache, its slots in the order of the serial walk; every visible list entry goes to push.
 // A slot belongs to one row only: rows may run on several threads at once.
 template <typename Push>
@@ -552,7 +549,10 @@ void CDetailManager::UpdateVisibleRow(const VisibilityPass& pass, u32 _mz, Push&
 									Item.alpha_target = 0;
 									continue;
 								}
-								if (keep_share < 1.f && detail_lod_hash(S.sx, S.sz, sp_id, item_index) >= keep_share)
+								float item_keep_share = keep_share;
+								if (ssa < pass.ssa_soft_min)
+									item_keep_share *= sqrtf(ssa / pass.ssa_soft_min);
+								if (item_keep_share < 1.f && detail_lod_hash(S.sx, S.sz, sp_id, item_index) >= item_keep_share)
 								{
 									Item.alpha_target = 0;
 									continue;
@@ -711,24 +711,32 @@ void CDetailManager::UpdateVisibleM()
 	pass.fade_limit = dm_fade * dm_fade;
 	pass.fade_start = 1.f;
 	pass.fade_range = pass.fade_limit - pass.fade_start;
-	pass.ssa_cheap = 16 * r_ssaDISCARD;
+	// Use this frame's camera. MT_CALC can run before or alongside CRender::Calculate.
+	pass.ssa_min = _sqr(ps_r__ssaDISCARD) / r_ssa_screen_factor(RDEVICE.dwWidth, RDEVICE.dwHeight, RDEVICE.fFOV);
+	pass.ssa_cheap = 16 * pass.ssa_min;
 	pass.no_scale = psDeviceFlags2.test(rsNoScale);
+	pass.ssa_soft_min = pass.ssa_min;
+	if (!pass.no_scale && ps_r__detail_min_size > 0.f && ps_r__detail_min_size <= 16.f)
+	{
+		const float focal = .5f * float(RDEVICE.dwHeight) / tanf(deg2rad(RDEVICE.fFOV * .5f));
+		const float focal_step = focal > 1.f ? exp2f(ceilf(log2f(focal) * 2.f) * .5f) : 0.f;
+		if (focal_step > 0.f)
+			pass.ssa_soft_min = _max(pass.ssa_min, _sqr(ps_r__detail_min_size / focal_step));
+	}
+	VERIFY(pass.ssa_soft_min >= pass.ssa_min);
 	pass.lod_layers = ps_r__detail_lod;
 	pass.alpha_step = RDEVICE.fTimeDelta;
-	// r__detail_min_size against the display's focal length in pixels, in half-octave steps rounded up (smaller grass
-	// drawn): zooming in rebuilds the visible slots at once, zooming out lets the lists follow at their pace
-	const float focal = .5f * float(RDEVICE.dwHeight) * RDEVICE.mProject_saved._22;
-	const float focal_step = focal > 1.f ? exp2f(ceilf(log2f(focal) * 2.f) * .5f) : 0.f;
-	pass.ssa_min = pass.no_scale || focal_step <= 0.f ? r_ssaDISCARD :
-		_max(r_ssaDISCARD, _sqr(ps_r__detail_min_size / focal_step));
-	pass.refresh_all = pass.ssa_min < m_grass_visibility_ssa_min;
+	pass.refresh_all = pass.ssa_min < m_grass_visibility_ssa_min ||
+		pass.ssa_soft_min < m_grass_visibility_ssa_soft_min;
 	const u32 fp_control = _mm_getcsr() & ~0x3fu;
 	if (memcmp(&m_grass_visibility_ssa_min, &pass.ssa_min, sizeof(float)) != 0 ||
+		memcmp(&m_grass_visibility_ssa_soft_min, &pass.ssa_soft_min, sizeof(float)) != 0 ||
 		memcmp(&m_grass_visibility_lod, &ps_r__detail_lod, sizeof(float)) != 0 ||
 		m_grass_visibility_no_scale != pass.no_scale || m_grass_visibility_fp_control != fp_control)
 	{
 		++m_grass_visibility_parameters_generation;
 		m_grass_visibility_ssa_min = pass.ssa_min;
+		m_grass_visibility_ssa_soft_min = pass.ssa_soft_min;
 		m_grass_visibility_lod = ps_r__detail_lod;
 		m_grass_visibility_no_scale = pass.no_scale;
 		m_grass_visibility_fp_control = fp_control;
@@ -998,31 +1006,28 @@ void CDetailManager::PrepareSunShadowCascades(const CFrustum* const* frustums, u
 		{
 			u32 object_mask = 0;
 			xr_vector<VisibleSlotItems>& slots = visible[object_index];
+			xr_vector<GrassSunSlotOrder>& order = m_grass_sun_order;
+			order.clear_not_free();
 			for (u32 slot_index = 0; slot_index < slots.size(); ++slot_index)
 			{
 				const u32 mask = sun_shadow_mask_for_slot(*slots[slot_index].slot);
 				object_mask |= mask;
-				for (u32 cascade = 0; cascade < cascade_count; ++cascade)
-					if (mask & (1u << cascade))
-						m_grass_sun_slots[cascade][variant][object_index].push_back(slot_index);
+				if (mask)
+					order.push_back({slots[slot_index].slot->vis.sphere.P.dotproduct(m_grass_sun_direction),
+						slot_index, mask});
 			}
 			object_masks[object_index] = static_cast<u8>(object_mask);
+			// Cascades need the same sun-depth order: sort their union once, then filter it.
+			std::sort(order.begin(), order.end(), [](const GrassSunSlotOrder& a, const GrassSunSlotOrder& b)
+			{
+				return a.depth != b.depth ? a.depth < b.depth : a.index < b.index;
+			});
+			for (const GrassSunSlotOrder& slot : order)
+				for (u32 cascade = 0; cascade < cascade_count; ++cascade)
+					if (slot.cascade_mask & (1u << cascade))
+						m_grass_sun_slots[cascade][variant][object_index].push_back(slot.index);
 		}
 	}
-	// Nearest to the sun first: the coarse depth test then drops more of the farther layers (-8 % of their pixels)
-	for (u32 variant = 0; variant < 3; ++variant)
-		for (u32 cascade = 0; cascade < cascade_count; ++cascade)
-			for (u32 object_index = 0; object_index < m_grass_sun_slots[cascade][variant].size(); ++object_index)
-			{
-				const xr_vector<VisibleSlotItems>& slots = m_visibles[variant][object_index];
-				xr_vector<u32>& list = m_grass_sun_slots[cascade][variant][object_index];
-				std::sort(list.begin(), list.end(), [&](u32 a, u32 b)
-				{
-					const float da = slots[a].slot->vis.sphere.P.dotproduct(m_grass_sun_direction);
-					const float db = slots[b].slot->vis.sphere.P.dotproduct(m_grass_sun_direction);
-					return da != db ? da < db : a < b;
-				});
-			}
 }
 
 void CDetailManager::SetSunShadowCascade(u32 cascade_index)

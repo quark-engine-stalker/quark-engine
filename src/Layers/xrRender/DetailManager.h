@@ -258,7 +258,7 @@ public:
 		Fvector eye;
 		CFrustum view;
 		float fade_limit, fade_start, fade_range, ssa_cheap, lod_layers, alpha_step;
-		float ssa_min; // smaller grass is not drawn (r__detail_min_size)
+		float ssa_min, ssa_soft_min;
 		bool no_scale;
 		bool refresh_all; // ssa_min fell (zoom): every visible slot rebuilds its lists now
 	};
@@ -525,6 +525,7 @@ private:
 	// their original staggered refresh cadence when a console setting changes.
 	u64 m_grass_visibility_parameters_generation = 1;
 	float m_grass_visibility_ssa_min = 0.f;
+	float m_grass_visibility_ssa_soft_min = 0.f;
 	float m_grass_visibility_lod = 0.f;
 	u32 m_grass_visibility_fp_control = 0;
 	bool m_grass_visibility_no_scale = false;
@@ -546,6 +547,13 @@ private:
 	// [cascade][variant][model]: positions in m_visibles of the slots the cascade sees, in their order there. A cascade
 	// pass walks these instead of every visible slot.
 	xr_vector<xr_vector<u32>> m_grass_sun_slots[grass_sun_cascade_capacity][3];
+	struct GrassSunSlotOrder
+	{
+		float depth;
+		u32 index;
+		u32 cascade_mask;
+	};
+	xr_vector<GrassSunSlotOrder> m_grass_sun_order;
 	u64 m_grass_render_fade_generation = 1;
 
 	void prepare_frame_state();

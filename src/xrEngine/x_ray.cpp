@@ -32,7 +32,6 @@
 #include <unicode\ucnv.h>
 #include <discord\types.h>
 #include "DiscordRpcClient.h"
-#include "engine_version.h"
 #include <atomic>
 #include "../xrCore/profiler.h"
 
@@ -47,17 +46,12 @@ extern "C"
 //#include "securom_api.h"
 
 //---------------------------------------------------------------------
-// Version text and Windows file resources share engine_version.h.
 ENGINE_API CInifile* pGameIni = NULL;
 BOOL g_bIntroFinished = FALSE;
 extern void Intro(void* fn);
 extern void Intro_DSHOW(void* fn);
 extern int PASCAL IntroDSHOW_wnd(HINSTANCE hInstC, HINSTANCE hInstP, LPSTR lpCmdLine, int nCmdShow);
 //int max_load_stage = 0;
-
-// computing build id
-XRCORE_API LPCSTR build_date;
-XRCORE_API u32 build_id;
 
 #ifdef MASTER_GOLD
 # define NO_MULTI_INSTANCES
@@ -93,20 +87,6 @@ extern void GetMonitorPosition(int& x, int& y);
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
 
-static LPSTR month_id[12] =
-{
-	"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-};
-
-static int days_in_month[12] =
-{
-	31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31
-};
-
-static int start_day = 31; // 31
-static int start_month = 1; // January
-static int start_year = 1999; // 1999
-
 // binary hash, mainly for copy-protection
 
 #ifndef DEDICATED_SERVER
@@ -117,36 +97,6 @@ static int start_year = 1999; // 1999
 static char szEngineHash[33] = DEFAULT_MODULE_HASH;
 
 #endif // DEDICATED_SERVER
-
-void compute_build_id()
-{
-	build_date = __DATE__;
-
-	int days;
-	int months = 0;
-	int years;
-	string16 month;
-	string256 buffer;
-	xr_strcpy(buffer, __DATE__);
-	sscanf(buffer, "%s %d %d", month, &days, &years);
-
-	for (int i = 0; i < 12; i++)
-	{
-		if (_stricmp(month_id[i], month))
-			continue;
-
-		months = i;
-		break;
-	}
-
-	build_id = (years - start_year) * 365 + days - start_day;
-
-	for (int i = 0; i < months; ++i)
-		build_id += days_in_month[i];
-
-	for (int i = 0; i < start_month - 1; ++i)
-		build_id -= days_in_month[i];
-}
 
 //---------------------------------------------------------------------
 // 2446363
@@ -349,7 +299,7 @@ void destroyEngine()
 void execUserScript()
 {
 	Console->Execute("default_controls");
-	Console->ExecuteScript(Console->ConfigFile);
+	Console->LoadUserConfig();
     // Older user.ltx files may contain the last active script-owned NVG state.
     // Clear it before device/game/Lua initialization; later script commands
     // still enable all NVG modes through the unchanged console interface.
@@ -1423,7 +1373,6 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 
 	// g_temporary_stuff = &trivial_encryptor::decode;
 
-	compute_build_id();
 	Core._initialize("xray", NULL, TRUE, fsgame[0] ? fsgame : NULL);
 
 	xr_luajit_pool_stats lua_pool_stats = {};
@@ -1438,7 +1387,6 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	}
 
 	InitSettings();
-	Msg(QUARK_ENGINE_VERSION);
 
 	if (IsLoadDiagnosticsEnabled())
 	{

@@ -6,6 +6,7 @@
 #include <imgui_internal.h>
 
 #include "xr_input.h"
+#include "xr_ioconsole.h"
 #include "../xrGame/xr_level_controller.h"
 #include "../xrCore/os_clipboard.h"
 
@@ -73,6 +74,7 @@ namespace xr_imgui
 
     void ide::OnAppDeactivate()
     {
+        m_settings_slot = -1;
         ImGuiIO& io = ImGui::GetIO();
         io.AddFocusEvent(false);
     }
@@ -97,15 +99,23 @@ namespace xr_imgui
     {
         if (!m_input) return;
         m_input = false;
+        m_settings_slot = -1;
         IInputReceiver::IR_Release();
         ImGuiIO& io = ImGui::GetIO();
         io.MouseDrawCursor = false;
 
-        Fvector2 pos = { io.MousePos.x, io.MousePos.y };
-        pos.x = iFloor(pos.x * (UI_BASE_WIDTH / (float)Device.clientWidth));
-        pos.y = iFloor(pos.y * (UI_BASE_HEIGHT / (float)Device.clientHeight));
-
+        Ivector2 mouse;
+        IR_GetMousePosReal(Device.m_hWnd, mouse);
+        Fvector2 pos = {
+            float(mouse.x) * (UI_BASE_WIDTH / float(Device.clientWidth)),
+            float(mouse.y) * (UI_BASE_HEIGHT / float(Device.clientHeight))
+        };
         GetUICursor().SetUICursorPosition(pos);
+
+        // ImGui no longer receives the matching releases after the input handoff.
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
 
         if (xray_cursor_state)
             GetUICursor().Show();
@@ -113,14 +123,14 @@ namespace xr_imgui
 
     void ide::IR_OnMousePress(int key)
     {
-        ImGuiIO& io = ImGui::GetIO();
-        io.AddMouseButtonEvent(key, true);
+        if (!HandleShortcut(MOUSE_1 + key) && key < ImGuiMouseButton_COUNT)
+            ImGui::GetIO().AddMouseButtonEvent(key, true);
     }
 
     void ide::IR_OnMouseRelease(int key)
     {
-        ImGuiIO& io = ImGui::GetIO();
-        io.AddMouseButtonEvent(key, false);
+        if (key < ImGuiMouseButton_COUNT)
+            ImGui::GetIO().AddMouseButtonEvent(key, false);
     }
 
     void ide::IR_OnMouseWheel(int direction)
@@ -141,31 +151,76 @@ namespace xr_imgui
         io.AddMousePosEvent(static_cast<float>(p.x), static_cast<float>(p.y));
     }
 
-    void ide::IR_OnKeyboardPress(int key)
+    void ide::ToggleMTPanelShortcut(int key)
     {
-        ImGuiIO& io = ImGui::GetIO();
+        pInput->SuppressKeyUntilRelease(key);
+        ShowMTPanel(!m_mt_panel);
+    }
 
-        switch (get_binded_action(key))
+    bool ide::HandleShortcut(int key)
+    {
+        if (m_settings_slot >= 0 && unsigned(key) < CInput::COUNT_KB_BUTTONS)
         {
-        case kQUIT:
-            if (io.WantTextInput)
-                break; // bypass to ImGui
-
-            Show(false);
-            return;
-
-        case kEDITOR:
-            bool rcon = !!pInput->iGetAsyncKeyState(DIK_RCONTROL);
-            if (rcon)
+            switch (key)
             {
-                EnableInput(false);
-                return;
+            case DIK_ESCAPE:
+                m_settings_slot = -1;
+                return true;
+            case DIK_LCONTROL:
+            case DIK_RCONTROL:
+            case DIK_LSHIFT:
+            case DIK_RSHIFT:
+            case DIK_LALT:
+            case DIK_RALT:
+                return true;
             }
 
-            Show(false);
-            return;
+            const auto result = set_panel_shortcut(m_settings_slot, key, pInput->iGetKeyModifiers());
+            if (result == panel_shortcut_result::ok)
+            {
+                m_settings_slot = -1;
+                pInput->SuppressKeyUntilRelease(key);
+                Console->Execute("cfg_save");
+            }
+            else
+                m_shortcut_error = result == panel_shortcut_result::occupied ? ShortcutError::Occupied : ShortcutError::Invalid;
+            return true;
         }
 
+        switch (get_binded_action_on_press(key))
+        {
+        case kQUIT:
+            if (ImGui::GetIO().WantTextInput)
+                return false;
+
+            Show(false);
+            return true;
+
+        case kEDITOR:
+            if (pInput->iGetAsyncKeyState(DIK_RCONTROL))
+                EnableInput(false);
+            else
+                ToggleEditor();
+            return true;
+
+        case kQUARK_PANEL:
+            if (ImGui::GetIO().WantTextInput)
+                return false;
+
+            ToggleMTPanelShortcut(key);
+            return true;
+
+        default:
+            return false;
+        }
+    }
+
+    void ide::IR_OnKeyboardPress(int key)
+    {
+        if (HandleShortcut(key))
+            return;
+
+        ImGuiIO& io = ImGui::GetIO();
         switch (key)
         {
         case DIK_LCONTROL:
@@ -231,7 +286,7 @@ namespace xr_imgui
     void ide::InputChar(WPARAM param)
     {
         ImGuiIO& io = ImGui::GetIO();
-        if (!io.WantTextInput) return;
+        if (!m_input || !io.WantTextInput) return;
 
         wchar_t wch = 0;
         ::MultiByteToWideChar(keyboard_code_page, MB_PRECOMPOSED, (char*)&param, 1, &wch, 1);

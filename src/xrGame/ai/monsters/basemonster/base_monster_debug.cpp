@@ -718,16 +718,18 @@ void   CBaseMonster::add_debug_info (debug::text_tree& root_s)
 	}
 
 	int index = 1;
-	for ( ENEMIES_MAP::const_iterator i = EnemyMemory.get_memory().begin(),
-		                              e = EnemyMemory.get_memory().end();
-		  i!=e; ++i )
 	{
-		const CEntityAlive* p_enemy = (*i).first;
-		if ( p_enemy != EnemyMan.get_enemy() )
+		xrCriticalSectionGuard memory_guard(EnemyMemory.memory_lock());
+		const ENEMIES_MAP& memory = EnemyMemory.get_memory();
+		for (ENEMIES_MAP::const_iterator i = memory.begin(), e = memory.end(); i != e; ++i)
 		{
-			TextTree& enemy_s = enemies_s.add_line(make_xrstr("Enemy %i", index++));
-			detail::add_enemy_debug_info(enemy_s, this, p_enemy);
-		}			
+			const CEntityAlive* p_enemy = (*i).first;
+			if (p_enemy != EnemyMan.get_enemy())
+			{
+				TextTree& enemy_s = enemies_s.add_line(make_xrstr("Enemy %i", index++));
+				detail::add_enemy_debug_info(enemy_s, this, p_enemy);
+			}
+		}
 	}
 
 	//-----------------------------------------------

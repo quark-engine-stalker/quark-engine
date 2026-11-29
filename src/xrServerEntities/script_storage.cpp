@@ -11,6 +11,7 @@
 #include "script_storage.h"
 #include "script_thread.h"
 #include "../xrCore/mezz_stringbuffer.h"
+#include "../xrEngine/device.h"
 #include "../xrEngine/mods_info.h"
 #include <luabind/weak_ref.hpp>
 #include <stdarg.h>
@@ -1487,7 +1488,13 @@ void collect_lua_error_trace(lua_State* state, int status, char* output, size_t 
 // (scripts also run on the frame job). No VM: none yet (startup) or none any more (shutdown).
 bool lua_stack_walkable()
 {
-    return g_logged_vm && (GetCurrentThreadId() == g_logged_vm_thread || luabind::detail::lua_running_on_this_thread());
+    if (!g_logged_vm)
+        return false;
+    const bool creator = GetCurrentThreadId() == g_logged_vm_thread;
+    // During the overlap, the VM may belong to the frame job even on main-thread failure paths.
+    if (creator && !Device.mt_frame_group.empty() && !Device.IsFrameJobThread())
+        return false;
+    return creator || luabind::detail::lua_running_on_this_thread();
 }
 
 void write_lua_stack(char* output, size_t capacity)

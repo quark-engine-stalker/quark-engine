@@ -910,7 +910,7 @@ void CKinematics::CalculateWallmarks()
 	}
 }
 
-void CKinematics::RenderWallmark(const intrusive_ptr<CSkeletonWallmark>& wm, FVF::LIT*& V)
+void CKinematics::RenderWallmark(const intrusive_ptr<CSkeletonWallmark>& wm, FVF::LIT*& V, u32 first_face, u32 face_count)
 {
 	VERIFY(wm);
 	VERIFY(V);
@@ -927,7 +927,9 @@ void CKinematics::RenderWallmark(const intrusive_ptr<CSkeletonWallmark>& wm, FVF
 	const Fmatrix* const wallmark_xform = wm->XFORM();
 
 	// skin vertices
-	for (u32 f_idx = 0; f_idx < wm->m_Faces.size(); ++f_idx)
+	const u32 end_face = first_face + face_count;
+	VERIFY(end_face <= wm->m_Faces.size());
+	for (u32 f_idx = first_face; f_idx < end_face; ++f_idx)
 	{
 		const CSkeletonWallmark::WMFace& F = wm->m_Faces[f_idx];
 		for (u32 k = 0; k < 3; ++k)

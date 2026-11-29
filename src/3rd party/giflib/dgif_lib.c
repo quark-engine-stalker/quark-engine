@@ -19,8 +19,13 @@ two modules will be linked.  Preserve this property!
 
 #ifdef _WIN32
 #include <io.h>
+#include <share.h>
+#define gif_close _close
+#define gif_fdopen _fdopen
 #else
 #include <unistd.h>
+#define gif_close close
+#define gif_fdopen fdopen
 #endif /* _WIN32 */
 
 #include "gif_lib.h"
@@ -34,7 +39,7 @@ static int InternalRead(GifFileType *gif, GifByteType *buf, int len) {
 	// fprintf(stderr, "### Read: %d\n", len);
 	return (((GifFilePrivateType *)gif->Private)->Read
 	            ? ((GifFilePrivateType *)gif->Private)->Read(gif, buf, len)
-	            : fread(buf, 1, len,
+	            : (int)fread(buf, 1, len,
 	                    ((GifFilePrivateType *)gif->Private)->File));
 }
 
@@ -57,7 +62,11 @@ GifFileType *DGifOpenFileName(const char *FileName, int *Error) {
 	int FileHandle;
 	GifFileType *GifFile;
 
+#ifdef _WIN32
+	if (_sopen_s(&FileHandle, FileName, _O_RDONLY, _SH_DENYNO, 0) != 0) {
+#else
 	if ((FileHandle = open(FileName, O_RDONLY)) == -1) {
+#endif
 		if (Error != NULL) {
 			*Error = D_GIF_ERR_OPEN_FAILED;
 		}
@@ -84,7 +93,7 @@ GifFileType *DGifOpenFileHandle(int FileHandle, int *Error) {
 		if (Error != NULL) {
 			*Error = D_GIF_ERR_NOT_ENOUGH_MEM;
 		}
-		(void)close(FileHandle);
+		(void)gif_close(FileHandle);
 		return NULL;
 	}
 
@@ -99,7 +108,7 @@ GifFileType *DGifOpenFileHandle(int FileHandle, int *Error) {
 		if (Error != NULL) {
 			*Error = D_GIF_ERR_NOT_ENOUGH_MEM;
 		}
-		(void)close(FileHandle);
+		(void)gif_close(FileHandle);
 		free((char *)GifFile);
 		return NULL;
 	}
@@ -110,7 +119,7 @@ GifFileType *DGifOpenFileHandle(int FileHandle, int *Error) {
 	_setmode(FileHandle, O_BINARY); /* Make sure it is in binary mode. */
 #endif                                  /* _WIN32 */
 
-	f = fdopen(FileHandle, "rb"); /* Make it into a stream: */
+	f = gif_fdopen(FileHandle, "rb"); /* Make it into a stream: */
 
 	/*@-mustfreeonly@*/
 	GifFile->Private = (void *)Private;
@@ -391,7 +400,7 @@ int DGifGetImageHeader(GifFileType *GifFile) {
 	}
 	/* Does this image have local color map? */
 	if (Buf[0] & 0x80) {
-		unsigned int i;
+		int i;
 
 		GifFile->Image.ColorMap =
 		    GifMakeMapObject(1 << BitsPerPixel, NULL);
@@ -1183,7 +1192,7 @@ void DGifDecreaseImageCounter(GifFileType *GifFile) {
  first to initialize I/O.  Its inverse is EGifSpew().
 *******************************************************************************/
 int DGifSlurp(GifFileType *GifFile) {
-	size_t ImageSize;
+	int ImageSize;
 	GifRecordType RecordType;
 	SavedImage *sp;
 	GifByteType *ExtData;

@@ -8,6 +8,7 @@
 #include "xrCore.h"
 #include "engine_error_logger.h"
 #include "cpu_placement.h"
+#include "../xrEngine/engine_version.h"
 
 #pragma comment(lib,"winmm.lib")
 
@@ -20,8 +21,6 @@
 #include <string>
 
 XRCORE_API xrCore Core;
-extern XRCORE_API u32 build_id;
-extern XRCORE_API LPCSTR build_date;
 
 namespace CPU
 {
@@ -34,10 +33,6 @@ static u32 init_counter = 0;
 
 //. extern xr_vector<shared_str>* LogFile;
 
-// demonized: print modded exes version
-extern int get_modded_exes_version();
-extern xr_string get_modded_exes_version_string();
-extern LPCSTR get_modded_exes_name();
 extern std::string timeInDMYHMSMMM();
 
 void xrCore::_initialize(LPCSTR _ApplicationName, LogCallback cb, BOOL init_fs, LPCSTR fs_fname)
@@ -172,10 +167,7 @@ void xrCore::_initialize(LPCSTR _ApplicationName, LogCallback cb, BOOL init_fs, 
 #endif
 #endif
 		FS._initialize(flags, 0, fs_fname);
-		Msg("'%s' build %d, %s\n", "xrCore", build_id, build_date);
-
-		// demonized: Print modded exes version
-		Msg("%s version %s\n", get_modded_exes_name(), get_modded_exes_version_string().c_str());
+		Msg(QUARK_ENGINE_VERSION);
 		Msg("Game started: %s\n", timeInDMYHMSMMM().c_str());
 		EFS._initialize();
 #ifdef DEBUG

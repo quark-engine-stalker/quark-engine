@@ -1,6 +1,8 @@
 #ifndef XRENGINE_ISPATIAL_H_INCLUDED
 #define XRENGINE_ISPATIAL_H_INCLUDED
 
+#include <cstdint>
+
 //#pragma once
 #include "../xrCore/xrPool.h"
 #include "../xrCore/xrFrameArena.h"
@@ -145,7 +147,7 @@ struct ISpatialFrustumMask
 class ISpatial_NODE
 {
 public:
-	typedef __w64 unsigned ptrt;
+	using ptrt = std::uintptr_t;
 public:
 	ISpatial_NODE* parent; // parent node for "empty-members" optimization
 	ISpatial_NODE* children [8]; // children nodes
@@ -159,10 +161,10 @@ public:
 	{
 		return items.empty() && (
 			0 == (
-				ptrt(children[0]) | ptrt(children[1]) |
-				ptrt(children[2]) | ptrt(children[3]) |
-				ptrt(children[4]) | ptrt(children[5]) |
-				ptrt(children[6]) | ptrt(children[7])
+				reinterpret_cast<ptrt>(children[0]) | reinterpret_cast<ptrt>(children[1]) |
+				reinterpret_cast<ptrt>(children[2]) | reinterpret_cast<ptrt>(children[3]) |
+				reinterpret_cast<ptrt>(children[4]) | reinterpret_cast<ptrt>(children[5]) |
+				reinterpret_cast<ptrt>(children[6]) | reinterpret_cast<ptrt>(children[7])
 			)
 		);
 	}

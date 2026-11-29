@@ -276,13 +276,19 @@ void attachable_hud_item::update(bool bForce)
 	}
 }
 
+const Fmatrix& attachable_hud_item::fire_bone_transform(u16 bone) const
+{
+	// A missing bone makes the configured offset relative to the HUD item.
+	return bone < m_model->LL_BoneCount() ? m_model->LL_GetTransform(bone) : Fidentity;
+}
+
 void attachable_hud_item::setup_firedeps(firedeps& fd)
 {
 	update(false);
 	// fire point&direction
 	if (m_measures.m_prop_flags.test(hud_item_measures::e_fire_point))
 	{
-		Fmatrix& fire_mat = m_model->LL_GetTransform(m_measures.m_fire_bone);
+		const Fmatrix& fire_mat = fire_bone_transform(m_measures.m_fire_bone);
 		fire_mat.transform_tiny(fd.vLastFP, m_parent->m_adjust_mode ? m_parent->m_adjust_firepoint_shell[0][0] : m_measures.m_fire_point_offset);
 		m_item_transform.transform_tiny(fd.vLastFP);
 
@@ -300,8 +306,8 @@ void attachable_hud_item::setup_firedeps(firedeps& fd)
 
 		// demonized: transforms for fire bone/point silencer, they should be identical to above if they dont exist
 		{
-			Fmatrix& fire_mat = m_model->LL_GetTransform(m_measures.m_fire_bone_silencer);
-			fire_mat.transform_tiny(fd.vLastFPSilencer, m_parent->m_adjust_mode ? m_parent->m_adjust_firepoint_shell[0][0] : m_measures.m_fire_point_silencer);
+			const Fmatrix& silencer_mat = fire_bone_transform(m_measures.m_fire_bone_silencer);
+			silencer_mat.transform_tiny(fd.vLastFPSilencer, m_parent->m_adjust_mode ? m_parent->m_adjust_firepoint_shell[0][0] : m_measures.m_fire_point_silencer);
 			m_item_transform.transform_tiny(fd.vLastFPSilencer);
 			fd.vLastFD.set(m_parent->m_adjust_mode ? m_parent->m_adjust_firepoint_shell[1][0] : m_measures.m_fire_direction);
 			VERIFY(_valid(fd.vLastFPSilencer));
@@ -310,7 +316,7 @@ void attachable_hud_item::setup_firedeps(firedeps& fd)
 
 	if (m_measures.m_prop_flags.test(hud_item_measures::e_fire_point2))
 	{
-		Fmatrix& fire_mat = m_model->LL_GetTransform(m_measures.m_fire_bone2);
+		const Fmatrix& fire_mat = fire_bone_transform(m_measures.m_fire_bone2);
 		fire_mat.transform_tiny(fd.vLastFP2, m_parent->m_adjust_mode ? m_parent->m_adjust_firepoint_shell[0][1] : m_measures.m_fire_point2_offset);
 		m_item_transform.transform_tiny(fd.vLastFP2);
 		fd.vLastFD.set(m_parent->m_adjust_mode ? m_parent->m_adjust_firepoint_shell[1][0] : m_measures.m_fire_direction);
@@ -319,7 +325,7 @@ void attachable_hud_item::setup_firedeps(firedeps& fd)
 
 	if (m_measures.m_prop_flags.test(hud_item_measures::e_shell_point))
 	{
-		Fmatrix& fire_mat = m_model->LL_GetTransform(m_measures.m_shell_bone);
+		const Fmatrix& fire_mat = fire_bone_transform(m_measures.m_shell_bone);
 		fire_mat.transform_tiny(fd.vLastSP, m_parent->m_adjust_mode ? m_parent->m_adjust_firepoint_shell[1][1] : m_measures.m_shell_point_offset);
 		m_item_transform.transform_tiny(fd.vLastSP);
 		VERIFY(_valid(fd.vLastSP));
@@ -383,6 +389,9 @@ void hud_item_measures::load(const shared_str& sect_name, IKinematics* K)
 	m_item_attach[1] = pSettings->r_fvector3(sect_name, "item_orientation");
 
 	shared_str bone_name;
+	m_fire_bone = BI_NONE;
+	m_fire_bone2 = BI_NONE;
+	m_shell_bone = BI_NONE;
 	m_prop_flags.set(e_fire_point, pSettings->line_exist(sect_name, "fire_bone"));
 	if (m_prop_flags.test(e_fire_point))
 	{
@@ -402,7 +411,10 @@ void hud_item_measures::load(const shared_str& sect_name, IKinematics* K)
 			Fvector().set(0.f, 0.f, 1.0f));
 	}
 	else
+	{
 		m_fire_point_offset.set(0, 0, 0);
+		m_fire_direction.set(0.f, 0.f, 1.0f);
+	}
 
 	m_prop_flags.set(e_fire_point2, pSettings->line_exist(sect_name, "fire_bone2"));
 	if (m_prop_flags.test(e_fire_point2))
@@ -426,6 +438,8 @@ void hud_item_measures::load(const shared_str& sect_name, IKinematics* K)
 	m_prop_flags.set(e_fire_point_silencer, pSettings->line_exist(sect_name, "fire_bone_silencer"));
 	bone_name = READ_IF_EXISTS(pSettings, r_string, sect_name, "fire_bone_silencer", READ_IF_EXISTS(pSettings, r_string, sect_name, "fire_bone", "wpn_body"));
 	m_fire_bone_silencer = K->LL_BoneID(bone_name);
+	if (m_fire_bone_silencer == BI_NONE && m_prop_flags.test(e_fire_point_silencer))
+		Msg("![%s] Invalid or not found fire_bone_silencer %s", sect_name.c_str(), bone_name.c_str());
 	m_fire_point_silencer.set(pSettings->line_exist(sect_name, "fire_point_silencer") ? pSettings->r_fvector3(sect_name, "fire_point_silencer") : m_fire_point_offset);
 
 	m_prop_flags.set(e_shell_point, pSettings->line_exist(sect_name, "shell_bone"));

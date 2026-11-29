@@ -452,7 +452,10 @@ void CDetailManager::hw_Render()
 	{
 		if (main_pass && band == all_bands - 1 && !m_grass_tiles.empty())
 		{
+			const bool capture = geometry_overdraw::capture;
+			geometry_overdraw::capture = false; // Occlusion boxes are queries, not level geometry.
 			query_grass_tiles(); // against the depth of everything drawn so far, the nearer grass included
+			geometry_overdraw::capture = capture;
 			RCache.set_Geometry(hw_Geom);
 		}
 		hw_Render_dump(state.animated_consts, state.wave[0], state.wind[0],

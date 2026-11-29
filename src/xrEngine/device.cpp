@@ -2265,7 +2265,7 @@ void CRenderDevice::Run()
 	// DUMP_PHASE;
 	g_bLoaded = FALSE;
 	Log("Starting engine...");
-	thread_name("X-RAY Primary thread");
+	thread_name("QUARK Main Thread");
 	QUARK_DIAGNOSTIC_BREADCRUMB("main loop started");
 	QUARK_DIAGNOSTIC_STAGE("main/run/startup");
 	// Startup timers and calculate timer delta
@@ -2282,7 +2282,7 @@ void CRenderDevice::Run()
 	// the shared worker pool instead of a dedicated secondary thread.
 	InterlockedExchange(&mt_bMustExit, FALSE);
 	thread_spawn(mt_FreezeThread, "Freeze detecting thread", 0, 0);
-	thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
+	thread_spawn(mt_DiscordThread, "QUARK Discord Thread", 0, 0);
 	// Message cycle
 	QUARK_DIAGNOSTIC_STAGE("main/run/app-start-callbacks");
 	seqAppStart.Process(rp_AppStart);

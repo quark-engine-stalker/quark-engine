@@ -4,6 +4,7 @@
 #include <imgui/IconsFontAwesome6.h>
 #include "device.h"
 #include "IGame_Persistent.h"
+#include "XR_IOConsole.h"
 #include "frame_stats.h"
 #include "resource.h"
 
@@ -24,7 +25,7 @@ namespace xr_imgui
     static bool imgui_metrics = false;
 
     ide::ide()
-        : keyboard_code_page(CP_ACP), m_backend_data(nullptr), m_input(false), m_render(nullptr), m_shown(false),
+        : keyboard_code_page(CP_ACP), m_backend_data(nullptr), m_input(false), m_render(nullptr), m_editor_shown(false),
           m_mt_panel(false), firstframe(true)
     {
         ImGui::SetAllocatorFunctions(
@@ -189,15 +190,17 @@ namespace xr_imgui
             ImGui::NewFrame();
         }
         
-        if (is_shown() && !m_mt_panel)
+        if (m_editor_shown)
         {
             ShowMain();
+            if (m_settings_open)
+                DrawSettings();
             if (imgui_demo)     ImGui::ShowDemoWindow(&imgui_demo);
             if (imgui_metrics)  ImGui::ShowMetricsWindow(&imgui_metrics);
         }
-        mt_panel_frame(*this, is_shown() && m_mt_panel);
+        mt_panel_frame(*this, m_mt_panel);
 
-        if (io.WantSetMousePos)
+        if (m_input && io.WantSetMousePos)
         {
             POINT pos = { (int)io.MousePos.x, (int)io.MousePos.y };
             ClientToScreen(Device.m_hWnd, &pos);
@@ -246,6 +249,30 @@ namespace xr_imgui
 
             g_pGamePersistent->ImGui_OnRender("MenuBar");
 
+            if (Console->GetCommand("r4_geometry_overdraw") && ImGui::BeginMenu("Rendering"))
+            {
+                int minimum, maximum;
+                const bool active = Console->GetInteger("r4_geometry_overdraw", minimum, maximum) != 0;
+                if (ImGui::MenuItem("Geometry Overdraw", nullptr, active))
+                    Console->Execute(active ? "r4_geometry_overdraw 0" : "r4_geometry_overdraw 1");
+                ImGui::SetItemTooltip("Wireframe density of submitted world geometry. Measure FPS with this view off.");
+                ImGui::EndMenu();
+            }
+
+            if (ImGui::BeginMenu("Quark"))
+            {
+                if (ImGui::MenuItem("Panel", nullptr, m_mt_panel))
+                    ShowMTPanel(!m_mt_panel);
+
+                if (ImGui::MenuItem("Settings", nullptr, m_settings_open))
+                {
+                    m_settings_open = !m_settings_open;
+                    m_settings_slot = -1;
+                }
+
+                ImGui::EndMenu();
+            }
+
             if (ImGui::BeginMenu("About"))
             {
                 if (ImGui::MenuItem("Demo", nullptr, imgui_demo))
@@ -288,23 +315,31 @@ namespace xr_imgui
 
     void ide::Show(bool bShow)
     {
-        if (m_shown == bShow) return;
-
-        m_shown = bShow;
-        if (!m_shown)
+        m_editor_shown = bShow;
+        if (!bShow)
+        {
             m_mt_panel = false;
-        m_shown ? IR_Capture() : IR_Release();
+            m_settings_open = false;
+            m_settings_slot = -1;
+        }
+        EnableInput(bShow);
     }
 
-    void ide::ShowMTPanel()
+    void ide::ToggleEditor()
     {
-        if (m_shown && m_mt_panel && m_input)
-        {
-            Show(false);
-            return;
-        }
-        m_mt_panel = true;
-        m_shown ? EnableInput(true) : Show(true);
+        if (m_mt_panel)
+            EnableInput(!m_input);
+        else if (!m_editor_shown || m_input)
+            Show(!m_editor_shown);
+        else
+            EnableInput();
+    }
+
+    void ide::ShowMTPanel(bool open)
+    {
+        m_mt_panel = open;
+        if (open || !m_editor_shown)
+            EnableInput(open);
     }
 
     void* ide::PanelImage(panel_image which, u32& width, u32& height)

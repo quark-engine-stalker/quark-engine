@@ -349,19 +349,29 @@ BOOL CHOM::visible(Fbox3& B)
 {
 	if (!bEnabled) return TRUE;
 	if (B.contains(Device.vCameraPosition)) return TRUE;
-	return _visible(B, m_xform_01);
+	MT_SYNC();
+	return !bEnabled || _visible(B, m_xform_01);
 }
 
 BOOL CHOM::visible(Fbox2& B, float depth)
 {
 	if (!bEnabled) return TRUE;
-	return Raster.test(B.min.x, B.min.y, B.max.x, B.max.y, depth);
+	MT_SYNC();
+	return !bEnabled || Raster.test(B.min.x, B.min.y, B.max.x, B.max.y, depth);
 }
 
-BOOL CHOM::visible(vis_data& vis)
+BOOL CHOM::visible(vis_data& vis, bool fixed_bounds, bool recheck_group)
 {
-	if (Device.dwFrame < vis.hom_frame) return TRUE; // not at this time :)
-	if (!bEnabled) return TRUE; // return - everything visible
+	const bool fresh_group_test = recheck_group && vis.hom_tested != Device.dwFrame;
+	if (Device.dwFrame < vis.hom_frame && !fresh_group_test)
+	{
+		// Portals share the same camera and depth map. A static box hidden on the first walk stays hidden.
+		const bool hidden_now = vis.hom_tested == Device.dwFrame && vis.hom_frame - vis.hom_tested == 1;
+		return !fixed_bounds || !hidden_now || !bEnabled;
+	}
+	if (!bEnabled) return TRUE;
+	MT_SYNC();
+	if (!bEnabled) return TRUE;
 
 	// Now, the test time comes
 	// 0. The object was hidden, and we must prove that each frame	- test		| frame-old, tested-new, hom_res = false;
@@ -395,6 +405,8 @@ BOOL CHOM::visible(vis_data& vis)
 
 BOOL CHOM::visible(sPoly& P)
 {
+	if (!bEnabled) return TRUE;
+	MT_SYNC();
 	if (!bEnabled) return TRUE;
 
 	// Find min/max points of xformed-box

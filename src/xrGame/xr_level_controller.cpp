@@ -118,6 +118,7 @@ _action actions[] = {
 	{"freelook", kFREELOOK, _both},
 	{"cam_autoaim", kCAM_AUTOAIM, _sp},
 	{"editor", kEDITOR, _both},
+	{"quark_panel", kQUARK_PANEL, _both},
 	{NULL, kLASTACTION, _both}
 };
 
@@ -435,10 +436,10 @@ bool is_group_matching(_key_group g1, _key_group g2)
 bool is_binded(EGameActions _action_id, int _dik)
 {
 	_binding* pbinding = &g_key_bindings[_action_id];
-	if (pbinding->m_keyboard[0] && pbinding->m_keyboard[0]->dik == _dik)
+	if (!pbinding->m_modifiers[0] && pbinding->m_keyboard[0] && pbinding->m_keyboard[0]->dik == _dik)
 		return true;
 
-	if (pbinding->m_keyboard[1] && pbinding->m_keyboard[1]->dik == _dik)
+	if (!pbinding->m_modifiers[1] && pbinding->m_keyboard[1] && pbinding->m_keyboard[1]->dik == _dik)
 		return true;
 
 	return false;
@@ -474,13 +475,129 @@ EGameActions get_binded_action(int _dik)
 
 		if (!b_is_group_matching) continue;
 
-		if (binding->m_keyboard[0] && binding->m_keyboard[0]->dik == _dik && b_is_group_matching)
+		if (!binding->m_modifiers[0] && binding->m_keyboard[0] && binding->m_keyboard[0]->dik == _dik)
 			return binding->m_action->id;
 
-		if (binding->m_keyboard[1] && binding->m_keyboard[1]->dik == _dik && b_is_group_matching)
+		if (!binding->m_modifiers[1] && binding->m_keyboard[1] && binding->m_keyboard[1]->dik == _dik)
 			return binding->m_action->id;
 	}
 	return kNOTBINDED;
+}
+
+EGameActions get_binded_action_on_press(int dik)
+{
+	const auto& panel = g_key_bindings[kQUARK_PANEL];
+	for (int slot = 0; slot < 2; ++slot)
+		if (panel.m_modifiers[slot] && panel.m_keyboard[slot] && panel.m_keyboard[slot]->dik == dik &&
+			panel.m_modifiers[slot] == pInput->iGetKeyModifiers())
+			return kQUARK_PANEL;
+
+	return get_binded_action(dik);
+}
+
+namespace
+{
+struct shortcut_modifier
+{
+	u8 flag;
+	const char* name;
+};
+
+constexpr shortcut_modifier panel_modifiers[] = {
+	{CInput::KeyModCtrl, "Ctrl"},
+	{CInput::KeyModShift, "Shift"},
+	{CInput::KeyModAlt, "Alt"}
+};
+
+bool parse_panel_chord(char*& key, u8& modifiers)
+{
+	while (char* delimiter = strchr(key, '+'))
+	{
+		*delimiter = 0;
+		u8 flag = 0;
+		for (const auto& modifier : panel_modifiers)
+			if (!stricmp(key, modifier.name))
+				flag = modifier.flag;
+		if (!flag || (modifiers & flag))
+			return false;
+		modifiers |= flag;
+		key = delimiter + 1;
+	}
+	return *key != 0;
+}
+
+bool valid_panel_chord(int dik, u8 modifiers)
+{
+	if (modifiers & CInput::KeyModAlt)
+	{
+		if (dik == DIK_F4 || dik == DIK_TAB)
+			return false;
+		if ((modifiers & CInput::KeyModCtrl) && dik == DIK_DELETE)
+			return false;
+	}
+
+	switch (dik)
+	{
+	case DIK_ESCAPE:
+	case DIK_LCONTROL:
+	case DIK_RCONTROL:
+	case DIK_LSHIFT:
+	case DIK_RSHIFT:
+	case DIK_LALT:
+	case DIK_RALT:
+	case DIK_LWIN:
+	case DIK_RWIN:
+		return false;
+	default:
+		return unsigned(dik) < CInput::COUNT_KB_BUTTONS;
+	}
+}
+
+xr_string format_panel_shortcut(const _keyboard& key, u8 modifiers, bool config)
+{
+	xr_string result;
+	for (const auto& modifier : panel_modifiers)
+		if (modifiers & modifier.flag)
+		{
+			result += modifier.name;
+			result += '+';
+		}
+	result += !config && key.key_name[0] == 'k' ? key.key_name + 1 : key.key_name;
+	return result;
+}
+}
+
+xr_string panel_shortcut_label(int slot)
+{
+	const auto& panel = g_key_bindings[kQUARK_PANEL];
+	const auto* key = panel.m_keyboard[slot];
+	return key ? format_panel_shortcut(*key, panel.m_modifiers[slot], false) : xr_string();
+}
+
+panel_shortcut_result set_panel_shortcut(int slot, int dik, u8 modifiers)
+{
+	auto* key = dik_to_ptr(dik, true);
+	if (!key || !valid_panel_chord(dik, modifiers))
+		return panel_shortcut_result::invalid;
+
+	auto& panel = g_key_bindings[kQUARK_PANEL];
+	if (!modifiers)
+	{
+		for (const auto& binding : g_key_bindings)
+			if (&binding != &panel && (binding.m_keyboard[0] == key || binding.m_keyboard[1] == key))
+				return panel_shortcut_result::occupied;
+		if (bindConsoleCmds.m_bindConsoleCmds.count(dik))
+			return panel_shortcut_result::occupied;
+	}
+
+	const int other = 1 - slot;
+	if (panel.m_keyboard[other] == key && panel.m_modifiers[other] == modifiers)
+		return panel_shortcut_result::occupied;
+
+	panel.m_keyboard[slot] = key;
+	panel.m_modifiers[slot] = modifiers;
+	CStringTable::ReparseKeyBindings();
+	return panel_shortcut_result::ok;
 }
 
 void GetActionAllBinding(LPCSTR _action, char* dst_buff, int dst_buff_sz)
@@ -493,13 +610,17 @@ void GetActionAllBinding(LPCSTR _action, char* dst_buff, int dst_buff_sz)
 	prim[0] = 0;
 	sec[0] = 0;
 
-	if (pbinding->m_keyboard[0])
+	if (action_id == kQUARK_PANEL)
 	{
-		xr_strcpy(prim, pbinding->m_keyboard[0]->key_local_name.c_str());
+		xr_strcpy(prim, panel_shortcut_label(0).c_str());
+		xr_strcpy(sec, panel_shortcut_label(1).c_str());
 	}
-	if (pbinding->m_keyboard[1])
+	else
 	{
-		xr_strcpy(sec, pbinding->m_keyboard[1]->key_local_name.c_str());
+		if (pbinding->m_keyboard[0])
+			xr_strcpy(prim, pbinding->m_keyboard[0]->key_local_name.c_str());
+		if (pbinding->m_keyboard[1])
+			xr_strcpy(sec, pbinding->m_keyboard[1]->key_local_name.c_str());
 	}
 	if (NULL == pbinding->m_keyboard[0] && NULL == pbinding->m_keyboard[1])
 	{
@@ -528,7 +649,7 @@ public:
 		*action = 0;
 		*key = 0;
 
-		sscanf(args, "%s %s", action, key);
+		sscanf(args, "%255s %255s", action, key);
 		if (!*action)
 			return;
 
@@ -548,27 +669,33 @@ public:
 		if (action_id == kNOTBINDED)
 			return;
 
-		_keyboard* pkeyboard = keyname_to_ptr(key);
-		if (!pkeyboard)
+		u8 modifiers = 0;
+		char* key_name = key;
+		if (action_id == kQUARK_PANEL && !parse_panel_chord(key_name, modifiers))
 			return;
 
-		_binding* curr_pbinding = &g_key_bindings[action_id];
+		_keyboard* pkeyboard = keyname_to_ptr(key_name);
+		if (!pkeyboard || (modifiers && !valid_panel_chord(pkeyboard->dik, modifiers)))
+			return;
 
-		curr_pbinding->m_keyboard[m_work_idx] = pkeyboard;
+		_binding* current = &g_key_bindings[action_id];
+		current->m_keyboard[m_work_idx] = pkeyboard;
+		current->m_modifiers[m_work_idx] = modifiers;
 
+		if (!modifiers)
 		{
 			for (int idx = 0; idx < bindings_count; ++idx)
 			{
 				_binding* binding = &g_key_bindings[idx];
-				if (binding == curr_pbinding) continue;
+				if (binding == current) continue;
 
 				bool b_conflict = !is_group_not_conflicted(binding->m_action->key_group,
-				                                           curr_pbinding->m_action->key_group);
+														   current->m_action->key_group);
 
-				if (binding->m_keyboard[0] == pkeyboard && b_conflict)
+				if (!binding->m_modifiers[0] && binding->m_keyboard[0] == pkeyboard && b_conflict)
 					binding->m_keyboard[0] = NULL;
 
-				if (binding->m_keyboard[1] == pkeyboard && b_conflict)
+				if (!binding->m_modifiers[1] && binding->m_keyboard[1] == pkeyboard && b_conflict)
 					binding->m_keyboard[1] = NULL;
 			}
 		}
@@ -587,10 +714,10 @@ public:
 			_binding* pbinding = &g_key_bindings[idx];
 			if (pbinding->m_keyboard[m_work_idx])
 			{
-				F->w_printf("%s %s %s\r\n",
-				            cName,
-				            pbinding->m_action->action_name,
-				            pbinding->m_keyboard[m_work_idx]->key_name);
+				const auto& key = *pbinding->m_keyboard[m_work_idx];
+				const auto modifiers = pbinding->m_modifiers[m_work_idx];
+				F->w_printf("%s %s %s\r\n", cName, pbinding->m_action->action_name,
+					modifiers ? format_panel_shortcut(key, modifiers, true).c_str() : key.key_name);
 			}
 		}
 	}
@@ -608,8 +735,10 @@ public:
 	virtual void Execute(LPCSTR args)
 	{
 		int action_id = action_name_to_id(args);
+		if (action_id == kNOTBINDED) return;
 		_binding* pbinding = &g_key_bindings[action_id];
 		pbinding->m_keyboard[m_work_idx] = NULL;
+		pbinding->m_modifiers[m_work_idx] = 0;
 
 		CStringTable::ReparseKeyBindings();
 	}
@@ -650,6 +779,7 @@ public:
 			_binding* pbinding = &g_key_bindings[idx];
 			pbinding->m_keyboard[0] = NULL;
 			pbinding->m_keyboard[1] = NULL;
+			pbinding->m_modifiers[0] = pbinding->m_modifiers[1] = 0;
 		}
 		bindConsoleCmds.clear();
 	}

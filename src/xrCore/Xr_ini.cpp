@@ -17,6 +17,25 @@ XRCORE_API CInifile const* pSettingsAuth = NULL;
 
 BOOL print_dltx_warnings = FALSE;
 
+static LPCSTR ltx_basename(LPCSTR path)
+{
+	LPCSTR name = path;
+	for (LPCSTR cursor = path; *cursor; ++cursor)
+		if (*cursor == '\\' || *cursor == '/')
+			name = cursor + 1;
+	return name;
+}
+
+static shared_str ltx_source(LPCSTR name, const shared_str& origin)
+{
+	name = ltx_basename(name);
+	if (!*name)
+		return {};
+	if (!origin)
+		return shared_str(name);
+	return shared_str(xr_string(name).append(" (").append(*origin).append(")").c_str());
+}
+
 CInifile* CInifile::Create(const char* szFileName, BOOL ReadOnly)
 {
 	return xr_new<CInifile>(szFileName, ReadOnly);
@@ -228,6 +247,9 @@ void CInifile::InsertIntoDATA(xr_unordered_flat_map<shared_str, Items>& FinalDat
 		Sect section;
 		section.Name = SectPair.first;
 		section.Data = std::move(SectPair.second);
+		const auto source = SectionToFilename.find(SectPair.first);
+		if (source != SectionToFilename.end())
+			section.Source = std::move(source->second);
 		DATA.push_back(std::move(section));
 	}
 	std::sort(DATA.begin(), DATA.end(), [](const Sect& a, const Sect& b)
@@ -247,7 +269,7 @@ CInifile::CInifile(IReader* F, LPCSTR path
 	m_flags.set(eSaveAtEnd, FALSE);
 	m_flags.set(eReadOnly, TRUE);
 	m_flags.set(eOverrideNames, FALSE);
-	Load(F, path
+	Load(F, path, {}
 #ifndef _EDITOR
 	     , allow_include_func
 #endif
@@ -300,12 +322,13 @@ CInifile::CInifile(LPCSTR szFileName,
 		string_path path, folder;
 		_splitpath(m_file_name, path, folder, 0, 0);
 		xr_strcat(path, sizeof(path), folder);
-		IReader* R = FS.r_open(szFileName);
+		shared_str origin;
+		IReader* R = FS.r_open_config(szFileName, origin);
 		if (R)
 		{
 			if (sect_count)
 				DATA.reserve(sect_count);
-			Load(R, path
+			Load(R, path, origin
 #ifndef _EDITOR
 			     , allow_include_func
 #endif
@@ -421,7 +444,8 @@ void CInifile::loadFile(
 	if (!allow_include_func || allow_include_func(_fn))
 #endif
 	{
-		IReader* I = FS.r_open(_fn);
+		shared_str origin;
+		IReader* I = FS.r_open_config(_fn, origin);
 		R_ASSERT3(I, "Can't find include file:", name);
 
 		strcpy(currentFileName, name);
@@ -431,6 +455,7 @@ void CInifile::loadFile(
 			inc_path,
 			false,
 			currentFileName,
+			origin,
 			depth
 #ifndef _EDITOR
 			, allow_include_func
@@ -444,7 +469,7 @@ void CInifile::loadFile(
 void CInifile::StashCurrentSection(
 		Sect*& CurrentBase,
 		Sect*& CurrentOverride,
-		string_path currentFileName
+		LPCSTR source
 	)
 {
 	// Store base section if exists
@@ -453,12 +478,12 @@ void CInifile::StashCurrentSection(
 		auto SectIt = BaseData.find(CurrentBase->Name);
 		if (SectIt != BaseData.end() && SectIt->first.equal(CurrentBase->Name))
 		{
-			Debug.fatal(DEBUG_INFO, "[DLTX] Duplicate section '%s' wasn't marked as an override.\n\nOverride section by prefixing it with '!' (![%s]) or give it a unique name.\n\nCheck this file and its DLTX mods:\n\"%s\",\nfile with section \"%s\",\nfile with duplicate \"%s\"", *CurrentBase->Name, *CurrentBase->Name, m_file_name, SectionToFilename[CurrentBase->Name].c_str(), currentFileName);
+			Debug.fatal(DEBUG_INFO, "[DLTX] Duplicate section '%s' wasn't marked as an override.\n\nOverride section by prefixing it with '!' (![%s]) or give it a unique name.\n\nCheck this file and its DLTX mods:\n\"%s\",\nfile with section \"%s\",\nfile with duplicate \"%s\"", *CurrentBase->Name, *CurrentBase->Name, m_file_name, SectionToFilename[CurrentBase->Name].c_str(), source);
 		}
 		else
 		{
 			BaseData.emplace(CurrentBase->Name, *CurrentBase);
-			SectionToFilename[CurrentBase->Name] = currentFileName;
+			SectionToFilename[CurrentBase->Name] = source;
 		}
 		xr_delete(CurrentBase);
 	}
@@ -475,12 +500,12 @@ void CInifile::StashCurrentSection(
 				insert_item(&SectIt->second, CurrentItem);
 			}
 
-			OverrideToFilename[SectIt->first].insert(currentFileName);
+			OverrideToFilename[SectIt->first].insert(source);
 		}
 		else
 		{
 			OverrideData.emplace(CurrentOverride->Name, *CurrentOverride);
-			OverrideToFilename[CurrentOverride->Name].insert(currentFileName);
+			OverrideToFilename[CurrentOverride->Name].insert(source);
 		}
 		xr_delete(CurrentOverride);
 	}
@@ -535,6 +560,7 @@ void CInifile::LTXLoad (
 		LPCSTR path,
 		BOOL bIsRootFile,
 		string_path currentFileName,
+		const shared_str& origin,
 		int depth
 #ifndef _EDITOR
 		, allow_include_func_t allow_include_func
@@ -544,6 +570,8 @@ void CInifile::LTXLoad (
 	static shared_str DLTX_DELETE = "DLTX_DELETE";
 	Sect* CurrentBase = 0;
 	Sect* CurrentOverride = 0;
+	const shared_str file_source = ltx_source(currentFileName, origin);
+	const LPCSTR source = *file_source ? *file_source : "";
 	shared_str itemFilename; // one per file: building it per line took a stream split and three string copies
 	MezzStringBuffer str;
 	MezzStringBuffer str2;
@@ -594,7 +622,7 @@ void CInifile::LTXLoad (
 			StashCurrentSection(
 				CurrentBase,
 				CurrentOverride,
-				currentFileName
+				source
 			);
 			bHasLoadedModFiles = TRUE;
 
@@ -790,7 +818,7 @@ void CInifile::LTXLoad (
 			StashCurrentSection(
 				CurrentBase,
 				CurrentOverride,
-				currentFileName
+				source
 			);
 
 			u32 SectionNameStartPos = 3;
@@ -810,7 +838,7 @@ void CInifile::LTXLoad (
 			StashCurrentSection(
 				CurrentBase,
 				CurrentOverride,
-				currentFileName
+				source
 			);
 
 			u32 SectionNameStartPos = (isModSection(str) ? 2 : 1);
@@ -953,7 +981,7 @@ void CInifile::LTXLoad (
 	StashCurrentSection(
 		CurrentBase,
 		CurrentOverride,
-		currentFileName
+		source
 	);
 
 	// Create empty sections that were marked with @[ and weren't defined normally
@@ -965,8 +993,8 @@ void CInifile::LTXLoad (
 			CurrentBase = xr_new<Sect>();
 			CurrentBase->Name = SecName.c_str();
 			BaseData.emplace(CurrentBase->Name, *CurrentBase);
-			OverrideToFilename[CurrentBase->Name].insert(currentFileName);
-			SectionToFilename[CurrentBase->Name] = currentFileName;
+			OverrideToFilename[CurrentBase->Name].insert(source);
+			SectionToFilename[CurrentBase->Name] = source;
 			xr_delete(CurrentBase);
 		}
 	}
@@ -1371,7 +1399,7 @@ const CInifile::Items& CInifile::EvaluateSection(
 	return inserted.first->second;
 };
 
-void CInifile::Load(IReader* F, LPCSTR path
+void CInifile::Load(IReader* F, LPCSTR path, const shared_str& origin
 #ifndef _EDITOR
                     , allow_include_func_t allow_include_func
 #endif
@@ -1401,6 +1429,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 		path,
 		true,
 		currentFileName,
+		origin,
 		0
 #ifndef _EDITOR
 		, allow_include_func
@@ -1435,8 +1464,6 @@ void CInifile::Load(IReader* F, LPCSTR path
 	OverrideParentDataMap.rehash(0);
 	OverrideModifyListData.clear();
 	OverrideModifyListData.rehash(0);
-	SectionToFilename.clear();
-	SectionToFilename.rehash(0);
 	Evaluations.RecursionStack.clear_and_free();
 
 	auto& ResolvedData = Evaluations.ResolvedCache;
@@ -1490,6 +1517,8 @@ void CInifile::Load(IReader* F, LPCSTR path
 	// hash table before making an optional persistent cache copy. This lowers
 	// peak RAM during large DLTX merges.
 	InsertIntoDATA(ResolvedData);
+	SectionToFilename.clear();
+	SectionToFilename.rehash(0);
 	ResolvedData.clear();
 	ResolvedData.rehash(0);
 
@@ -1776,7 +1805,10 @@ CInifile::Sect& CInifile::r_section(LPCSTR S) const
 	RootCIt I = std::lower_bound(DATA.begin(), DATA.end(), section, sect_pred);
 	if (!(I != DATA.end() && xr_strcmp(*(*I).Name, section) == 0))
 	{
-		Debug.fatal(DEBUG_INFO, "Can't open section '%s'. Please attach [*.ini_log] file to your bug report", S);
+		if (m_file_name[0])
+			Debug.fatal(DEBUG_INFO, "Can't open section '%s' while reading %s", S, ltx_basename(m_file_name));
+		else
+			Debug.fatal(DEBUG_INFO, "Can't open section '%s'", S);
 	}
     const CInifile::Sect& res = *I;
 	return const_cast<CInifile::Sect&>(res);
@@ -1811,6 +1843,8 @@ LPCSTR CInifile::r_string(LPCSTR S, LPCSTR L) const
 		LPCSTR res = *V;
 		return res;
 	}
+	if (const LPCSTR source = *I.Source; source && *source)
+		Debug.fatal(DEBUG_INFO, "Can't find variable %s in [%s]; section defined in %s", L, S, source);
 	else
 		Debug.fatal(DEBUG_INFO, "Can't find variable %s in [%s]", L, S);
 	return 0;

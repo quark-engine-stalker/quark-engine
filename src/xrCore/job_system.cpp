@@ -507,7 +507,7 @@ private:
         job_system_impl* owner = startup->owner;
 
         string64 thread_name_buffer;
-        xr_sprintf(thread_name_buffer, "X-Ray Job Worker #%u", startup->index);
+        xr_sprintf(thread_name_buffer, "QUARK Job Worker #%u", startup->index);
         thread_name(thread_name_buffer);
         _initialize_cpu_thread();
         worker_thread_ = true;

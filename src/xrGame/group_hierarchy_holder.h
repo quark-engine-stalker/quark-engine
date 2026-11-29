@@ -62,8 +62,6 @@ public:
 	u32 m_dwStandingCount;
 
 private:
-	IC CAgentManager* get_agent_manager() const;
-private:
 	IC VISIBLE_OBJECTS& visible_objects() const;
 	IC SOUND_OBJECTS& sound_objects() const;
 	IC HIT_OBJECTS& hit_objects() const;
@@ -73,7 +71,7 @@ private:
 	void register_in_agent_manager(CEntity* member);
 	void register_in_group_senses(CEntity* member);
 private:
-	void unregister_in_group(CEntity* member);
+	bool unregister_in_group(CEntity* member);
 	void unregister_in_squad(CEntity* member);
 	void unregister_in_agent_manager(CEntity* member);
 	void unregister_in_group_senses(CEntity* member);
@@ -82,6 +80,7 @@ public:
 	IC CGroupHierarchyHolder(CSquadHierarchyHolder* squad);
 	virtual ~CGroupHierarchyHolder();
 	IC CAgentManager& agent_manager() const;
+	IC CAgentManager* get_agent_manager() const;
 	IC const MEMBER_REGISTRY& members() const;
 	void register_member(CEntity* member);
 	void unregister_member(CEntity* member);

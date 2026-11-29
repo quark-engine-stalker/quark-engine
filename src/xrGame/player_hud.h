@@ -318,6 +318,7 @@ struct attachable_hud_item
 	void load(const shared_str& sect_name);
 	void update(bool bForce);
 	void setup_firedeps(firedeps& fd);
+	const Fmatrix& fire_bone_transform(u16 bone) const;
 	void render();
 	void render_item_ui();
 	bool render_item_ui_query();

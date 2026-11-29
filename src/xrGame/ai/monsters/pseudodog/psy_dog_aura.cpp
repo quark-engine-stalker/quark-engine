@@ -88,8 +88,10 @@ void CPsyDogAura::update_schedule()
 			m_time_phantom_saw_actor = time();
 		else
 		{
-			ENEMIES_MAP::const_iterator I = (*it)->EnemyMemory.get_memory().begin();
-			ENEMIES_MAP::const_iterator E = (*it)->EnemyMemory.get_memory().end();
+			xrCriticalSectionGuard memory_guard((*it)->EnemyMemory.memory_lock());
+			const ENEMIES_MAP& memory = (*it)->EnemyMemory.get_memory();
+			ENEMIES_MAP::const_iterator I = memory.begin();
+			ENEMIES_MAP::const_iterator E = memory.end();
 			for (; I != E; ++I)
 			{
 				if (I->first == m_actor)

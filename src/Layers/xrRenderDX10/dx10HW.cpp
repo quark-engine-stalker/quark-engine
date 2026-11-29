@@ -293,7 +293,8 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
     DXGI_ADAPTER_DESC Desc;
     R_CHK(m_pAdapter->GetDesc(&Desc));
     //	Warning: Desc.Description is wide string
-    Msg("* GPU [vendor:%X]-[device:%X]: %S", Desc.VendorId, Desc.DeviceId, Desc.Description);
+    Msg("* GPU [vendor:%X]-[device:%X]: %S, %zu MiB dedicated VRAM",
+        Desc.VendorId, Desc.DeviceId, Desc.Description, Desc.DedicatedVideoMemory >> 20);
     /*
     // Display the name of video board
     D3DADAPTER_IDENTIFIER9	adapterID;
@@ -534,16 +535,12 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
     if (strstr(Core.Params, dxgiOld)) {
         Msg("* %s enabled", dxgiOld);
         UpdateViews();
-        size_t memory = Desc.DedicatedVideoMemory;
-        Msg("*     Texture memory: %d M", memory / (1024 * 1024));
 
 #ifndef _EDITOR
         updateWindowProps(hwnd);
         fill_vid_mode_list(this);
 #endif
     } else {
-        size_t memory = Desc.DedicatedVideoMemory;
-        Msg("*     Texture memory: %d M", memory / (1024 * 1024));
         Reset(hwnd);
         fill_vid_mode_list(this);
     }

@@ -69,6 +69,7 @@ public:
 	{
 		shared_str Name;
 		Items Data;
+		shared_str Source; // Section definition, kept when the resolved root is cached.
 
 		BOOL line_exist(LPCSTR L, LPCSTR* val = 0);
 	};
@@ -126,7 +127,7 @@ private:
 	xr_vector<name_lookup> m_LineLookup;
 	void RebuildLineLookup(u32 section_index);
 	void RebuildLookupCaches();
-	void Load(IReader* F, LPCSTR path
+	void Load(IReader* F, LPCSTR path, const shared_str& origin
 #ifndef _EDITOR
 	          , allow_include_func_t allow_include_func = NULL
 #endif
@@ -238,6 +239,7 @@ private:
 		LPCSTR path,
 		BOOL bIsRootFile,
 		string_path currentFileName,
+		const shared_str& origin,
 		int depth
 #ifndef _EDITOR
 		, allow_include_func_t allow_include_func = NULL
@@ -257,7 +259,7 @@ private:
 	void StashCurrentSection(
 		Sect*& CurrentBase,
 		Sect*& CurrentOverride,
-		string_path currentFileName
+		LPCSTR source
 	);
 	const Items& EvaluateSection(
 		shared_str SectionName,

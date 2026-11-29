@@ -26,13 +26,14 @@ namespace xr_imgui
         ide();
         ~ide();
 
-        bool is_shown() const { return m_shown; }
+        bool is_shown() const { return m_editor_shown || m_mt_panel; }
         void Show(bool bShow = true);
         bool is_input() const { return m_input; }
         void EnableInput(bool bInput = true);
-        // quark_panel: opens the window with the mouse, gives the mouse back to it, closes it when it has the mouse
-        void ShowMTPanel();
-        bool is_mt_panel_shown() const { return m_shown && m_mt_panel; }
+        void ToggleEditor();
+        void ToggleMTPanelShortcut(int key);
+        void ShowMTPanel(bool open = true);
+        bool is_mt_panel_shown() const { return m_mt_panel; }
 
     public:
         void OnDeviceCreate();
@@ -85,15 +86,21 @@ namespace xr_imgui
 
     private:
         void ShowMain();
+        void DrawSettings();
+        bool HandleShortcut(int key);
 
     private:
         CTimer m_timer;
         IImGuiRender* m_render;
         ImGuiContext* m_context;
         ide_backend* m_backend_data;
-        bool m_shown;
+        bool m_editor_shown;
         bool m_input;
-        bool m_mt_panel; // shown is the mt_panel window, not the editor
+        bool m_mt_panel;
+        bool m_settings_open = false;
+        int m_settings_slot = -1;
+        enum class ShortcutError { None, Invalid, Occupied };
+        ShortcutError m_shortcut_error = ShortcutError::None;
         bool firstframe;
         UINT32 keyboard_code_page;
         xr_vector<IReader*> ImGuiFontsPtr;

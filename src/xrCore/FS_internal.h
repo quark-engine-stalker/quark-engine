@@ -8,7 +8,7 @@
 #include <sys\stat.h>
 #include <share.h>
 
-void* FileDownload(LPCSTR fn, u32* pdwSize = NULL);
+void* FileDownload(LPCSTR fn, u32* pdwSize = NULL, shared_str* origin = nullptr);
 void FileCompress(const char* fn, const char* sign, void* data, u32 size);
 void* FileDecompress(const char* fn, const char* sign, u32* size = NULL);
 
@@ -180,7 +180,7 @@ public:
 class XRCORE_API CFileReader : public IReader
 {
 public:
-	CFileReader(const char* name);
+	CFileReader(const char* name, shared_str* origin = nullptr);
 	virtual ~CFileReader();
 };
 
@@ -196,7 +196,7 @@ class CVirtualFileReader : public IReader
 private:
 	void *hSrcFile, *hSrcMap;
 public:
-	CVirtualFileReader(const char* cFileName);
+	CVirtualFileReader(const char* cFileName, shared_str* origin = nullptr);
 	virtual ~CVirtualFileReader();
 };
 

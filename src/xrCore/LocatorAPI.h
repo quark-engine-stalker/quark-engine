@@ -122,10 +122,10 @@ public:
 private:
 	void check_cached_files(LPSTR fname, const u32& fname_size, const file& desc, LPCSTR& source_name);
 
-	void file_from_cache_impl(IReader*& R, LPSTR fname, const file& desc);
-	void file_from_cache_impl(CStreamReader*& R, LPSTR fname, const file& desc);
+	void file_from_cache_impl(IReader*& R, LPSTR fname, const file& desc, shared_str* origin);
+	void file_from_cache_impl(CStreamReader*& R, LPSTR fname, const file& desc, shared_str* origin);
 	template <typename T>
-	void file_from_cache(T*& R, LPSTR fname, const u32& fname_size, const file& desc, LPCSTR& source_name);
+	void file_from_cache(T*& R, LPSTR fname, const u32& fname_size, const file& desc, LPCSTR& source_name, shared_str* origin);
 
 	struct file_open_data
 	{
@@ -146,7 +146,7 @@ private:
 	bool check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname, file_open_data& data);
 
 	template <typename T>
-	IC T* r_open_impl(LPCSTR path, LPCSTR _fname);
+	IC T* r_open_impl(LPCSTR path, LPCSTR _fname, shared_str* origin = nullptr);
 
 private:
 	void setup_fs_path(LPCSTR fs_name, string_path& fs_path);
@@ -162,6 +162,8 @@ public:
 	CStreamReader* rs_open(LPCSTR initial, LPCSTR N);
 	IReader* r_open(LPCSTR initial, LPCSTR N);
 	IC IReader* r_open(LPCSTR N) { return r_open(0, N); }
+	// Optional diagnostic label for the mod or archive that supplied an LTX.
+	IReader* r_open_config(LPCSTR name, shared_str& origin);
 	void r_close(IReader*& S);
 	void r_close(CStreamReader*& fs);
 

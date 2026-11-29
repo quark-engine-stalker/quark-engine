@@ -17,19 +17,19 @@ void dxConsoleRender::OnRender(bool bGame)
 	VERIFY(HW.pDevice);
 
 
-	D3DRECT R = {0, 0, Device.dwWidth, Device.dwHeight};
-	if (bGame) R.y2 /= 2;
+	const float width = static_cast<float>(Device.dwWidth);
+	const float height = static_cast<float>(bGame ? Device.dwHeight / 2 : Device.dwHeight);
 
 	u32 vOffset = 0;
 	//	TODO: DX10: Implement console background clearing for DX10
 	FVF::TL* verts = (FVF::TL*)RCache.Vertex.Lock(4, m_Geom->vb_stride, vOffset);
-	verts->set(R.x1, R.y2, D3DCOLOR_XRGB(32, 32, 32), 0, 0);
+	verts->set(0.0f, height, D3DCOLOR_XRGB(32, 32, 32), 0, 0);
 	verts++;
-	verts->set(R.x1, R.y1, D3DCOLOR_XRGB(32, 32, 32), 0, 0);
+	verts->set(0.0f, 0.0f, D3DCOLOR_XRGB(32, 32, 32), 0, 0);
 	verts++;
-	verts->set(R.x2, R.y2, D3DCOLOR_XRGB(32, 32, 32), 0, 0);
+	verts->set(width, height, D3DCOLOR_XRGB(32, 32, 32), 0, 0);
 	verts++;
-	verts->set(R.x2, R.y1, D3DCOLOR_XRGB(32, 32, 32), 0, 0);
+	verts->set(width, 0.0f, D3DCOLOR_XRGB(32, 32, 32), 0, 0);
 	verts++;
 	RCache.Vertex.Unlock(4, m_Geom->vb_stride);
 

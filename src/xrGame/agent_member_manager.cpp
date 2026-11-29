@@ -86,6 +86,10 @@ void CAgentMemberManager::remove(CEntity* member)
 	if (!stalker)
 		return;
 
+	const u32 index = member_index(stalker);
+	if (index >= m_members.size())
+		return;
+
 	if (registered_in_combat(stalker))
 		unregister_in_combat(stalker);
 
@@ -96,8 +100,6 @@ void CAgentMemberManager::remove(CEntity* member)
 	object().memory().update_memory_masks(m);
 	object().memory().update_memory_mask(m, m_combat_mask);
 
-	const u32 index = member_index(stalker);
-	VERIFY(index < m_members.size());
 	iterator I = m_members.begin() + index;
 	xr_delete(*I);
 	m_members.erase(I);

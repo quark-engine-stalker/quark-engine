@@ -100,7 +100,13 @@ extern ECORE_API float ps_r__GLOD_ssa_start;
 extern ECORE_API float ps_r__GLOD_ssa_end;
 extern ECORE_API float ps_r__LOD;
 //.extern ECORE_API	float		ps_r__LOD_Power		;
+inline constexpr float r_ssa_discard_max = 3.5f; // Monolith's visibility cutoff
 extern ECORE_API float ps_r__ssaDISCARD;
+
+inline float r_ssa_screen_factor(u32 width, u32 height, float fov)
+{
+    return float(width) * float(height) * _sqr(90.f / fov) * (EPS_S + ps_r__LOD);
+}
 extern ECORE_API int psModelAsyncPrepare;
 extern ECORE_API int psModelAsyncTextureWarmup;
 extern ECORE_API int psModelFinalizeBudgetMs;

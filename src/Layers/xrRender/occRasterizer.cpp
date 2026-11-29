@@ -197,41 +197,39 @@ void occRasterizer::on_dbg_render()
 }
 
 
-IC BOOL test_Level(occD* depth, int dim, float _x0, float _y0, float _x1, float _y1, occD z)
+template <size_t Size>
+IC BOOL rectangle_visible(const occD (&depth)[Size][Size], int x0, int y0, int x1, int y1, occD z)
 {
-	int x0 = iFloor(_x0 * dim + .5f);
-	clamp(x0, 0, dim - 1);
-	int x1 = iFloor(_x1 * dim + .5f);
-	clamp(x1, x0, dim - 1);
-	int y0 = iFloor(_y0 * dim + .5f);
-	clamp(y0, 0, dim - 1);
-	int y1 = iFloor(_y1 * dim + .5f);
-	clamp(y1, y0, dim - 1);
-
-	// MT-Sync (delayed as possible)
-	RImplementation.HOM.MT_SYNC();
-
-	for (int y = y0; y <= y1; y++)
+	for (int y = y0; y <= y1; ++y)
 	{
-		occD* base = depth + y * dim;
-		occD* it = base + x0;
-		occD* end = base + x1;
-		for (; it <= end; it++)
-			if (z < *it) return TRUE;
+		const occD* row = depth[y];
+		for (int x = x0; x <= x1; ++x)
+			if (z < row[x])
+				return TRUE;
 	}
 	return FALSE;
 }
 
-BOOL occRasterizer::test(float _x0, float _y0, float _x1, float _y1, float _z)
+BOOL occRasterizer::test(float x0, float y0, float x1, float y1, float depth)
 {
-	occD z = df_2_s32up(_z) + 1;
-	return test_Level(get_depth_level(0), occ_dim_0, _x0, _y0, _x1, _y1, z);
-	/*
-	if	(test_Level(get_depth_level(2),occ_dim_2,_x0,_y0,_x1,_y1,z))
+	const occD z = df_2_s32up(depth) + 1;
+	int left = iFloor(x0 * occ_dim_0 + .5f);
+	clamp(left, 0, occ_dim_0 - 1);
+	int right = iFloor(x1 * occ_dim_0 + .5f);
+	clamp(right, left, occ_dim_0 - 1);
+	int top = iFloor(y0 * occ_dim_0 + .5f);
+	clamp(top, 0, occ_dim_0 - 1);
+	int bottom = iFloor(y1 * occ_dim_0 + .5f);
+	clamp(bottom, top, occ_dim_0 - 1);
+
+	// A coarse cell stores the farthest depth of its 4x4 pixels. If every touched
+	// cell occludes the box, its exact rectangle cannot contain a visible pixel.
+	if (right - left >= 7 && bottom - top >= 7)
 	{
-		// Visbible on level 2 - test level 0
-		return test_Level(get_depth_level(0),occ_dim_0,_x0,_y0,_x1,_y1,z);
+		if (z < bufDepth_0[top][left])
+			return TRUE;
+		if (!rectangle_visible(bufDepth_2, left / 4, top / 4, right / 4, bottom / 4, z))
+			return FALSE;
 	}
-	return FALSE;
-	*/
+	return rectangle_visible(bufDepth_0, left, top, right, bottom, z);
 }

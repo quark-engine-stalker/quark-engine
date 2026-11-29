@@ -259,7 +259,7 @@ void CSheduler::DumpClassCosts(const u32 top, const double seconds, SFrameReport
 				continue;
 
 			Row section = {};
-			xr_strcpy(section.name, sizeof(section.name), stats.name.c_str() ? stats.name.c_str() : "<unknown>");
+			strncpy_s(section.name, sizeof(section.name), stats.name.c_str() ? stats.name.c_str() : "<unknown>", _TRUNCATE);
 			section.total_us = stats.total_us;
 			section.calls = stats.calls;
 			section.max_us = stats.max_us;

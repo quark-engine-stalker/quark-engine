@@ -50,7 +50,7 @@ namespace
 			// error
 		}
 
-		Msg("* NVidia MGPU: Logical(%d), Physical(%d)", physicalGPUCount, logicalGPUCount);
+		Msg("* NVidia MGPU: Logical(%u), Physical(%u)", logicalGPUCount, physicalGPUCount);
 
 		//	Assume that we are running on logical GPU with most physical GPUs connected.
 		for (u32 i = 0; i < logicalGPUCount; ++i)
@@ -94,8 +94,6 @@ namespace
 		//	It's vital to have at least one GPU, else
 		//	code will fail.
 		VERIFY(res>0);
-
-		Msg("* Starting rendering as %d-GPU.", res);
 
 		return res;
 	}

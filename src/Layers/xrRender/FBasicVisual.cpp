@@ -123,6 +123,9 @@ void dxRender_Visual::MarkAsGlowing(bool is_glowing)
 
 void dxRender_Visual::SetShaderTexture(LPCSTR s_shader, LPCSTR s_texture)
 {
+	// The scene's draw queues borrow elements from the current shader.
+	RDEVICE.WaitSceneRendered();
+
 	if (s_shader && strlen(s_shader))
 	{
 		char* shader = xr_strdup(s_shader);
@@ -155,6 +158,7 @@ void dxRender_Visual::SetShaderTexture(LPCSTR s_shader, LPCSTR s_texture)
 
 void dxRender_Visual::ResetShaderTexture()
 {
+	RDEVICE.WaitSceneRendered();
 	if (!dbg_shader.equal(dbg_shader_def) || !dbg_texture.equal(dbg_texture_def))
 		SetShaderTexture(*dbg_shader_def, *dbg_texture_def);
 }

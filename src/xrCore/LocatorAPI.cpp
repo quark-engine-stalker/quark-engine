@@ -9,8 +9,7 @@
 #include <direct.h>
 #include <fcntl.h>
 #include <sys\stat.h>
-#define _SILENCE_EXPERIMENTAL_FILESYSTEM_DEPRECATION_WARNING
-#include <experimental\filesystem>
+#include <filesystem>
 #pragma warning(default:4995)
 
 #include "FS_internal.h"
@@ -35,7 +34,7 @@ CLocatorAPI* xr_FS = NULL;
 # define FSLTX "fsgame.ltx"
 #endif
 
-std::experimental::filesystem::path fsRoot;
+std::filesystem::path fsRoot;
 
 struct _open_file
 {
@@ -783,7 +782,6 @@ void* FileDownload(LPCSTR file_name, const int& file_handle, u32& file_size);
 
 static void searchForFsltx(const char* fs_name, string_path& fsltxPath)
 {
-	//#TODO: Update code, when std::filesystem is out (not much work, standards don't change dramatically)
 	const char* realFsltxName = nullptr;
 	if (fs_name)
 	{
@@ -795,18 +793,18 @@ static void searchForFsltx(const char* fs_name, string_path& fsltxPath)
 	}
 
 	//try in working dir
-	if (std::experimental::filesystem::exists(realFsltxName))
+	if (std::filesystem::exists(realFsltxName))
 	{
 		xr_strcpy(fsltxPath, realFsltxName);
 		return;
 	}
 
-	auto tryPathFunc = [realFsltxName](std::experimental::filesystem::path possibleLocationFsltx,
+	auto tryPathFunc = [realFsltxName](std::filesystem::path possibleLocationFsltx,
 	                                   string_path& fsltxPath) -> bool
 	{
 		possibleLocationFsltx.append(realFsltxName);
 
-		if (std::experimental::filesystem::exists(possibleLocationFsltx))
+		if (std::filesystem::exists(possibleLocationFsltx))
 		{
 			xr_strcpy(fsltxPath, possibleLocationFsltx.generic_string().c_str());
 			return true;
@@ -821,7 +819,7 @@ static void searchForFsltx(const char* fs_name, string_path& fsltxPath)
 	if (tryPathFunc(Core.ApplicationPath, fsltxPath)) return;
 
 	//parent directory again
-	std::experimental::filesystem::path test_path;
+	std::filesystem::path test_path;
 	test_path.assign(Core.ApplicationPath);
 	test_path.append("../");
 
@@ -837,7 +835,7 @@ IReader* CLocatorAPI::setup_fs_ltx(LPCSTR fs_name)
 	              make_string("Cannot find fsltx file: \"%s\"\nCheck your working directory", fs_name));
 	xr_strlwr(fs_path);
 	fsRoot = fs_path;
-	fsRoot = std::experimental::filesystem::absolute(fsRoot);
+	fsRoot = std::filesystem::absolute(fsRoot);
 	fsRoot = fsRoot.parent_path();
 
 	Msg("using fs-ltx %s", fs_path);
@@ -1261,18 +1259,18 @@ void CLocatorAPI::check_cached_files(LPSTR fname, const u32& fname_size, const f
 	xr_strcpy(fname, fname_size, fname_in_cache);
 }
 
-void CLocatorAPI::file_from_cache_impl(IReader*& R, LPSTR fname, const file& desc)
+void CLocatorAPI::file_from_cache_impl(IReader*& R, LPSTR fname, const file& desc, shared_str* origin)
 {
 	if (desc.size_real < 16 * 1024)
 	{
-		R = xr_new<CFileReader>(fname);
+		R = xr_new<CFileReader>(fname, origin);
 		return;
 	}
 
-	R = xr_new<CVirtualFileReader>(fname);
+	R = xr_new<CVirtualFileReader>(fname, origin);
 }
 
-void CLocatorAPI::file_from_cache_impl(CStreamReader*& R, LPSTR fname, const file& desc)
+void CLocatorAPI::file_from_cache_impl(CStreamReader*& R, LPSTR fname, const file& desc, shared_str*)
 {
 	CFileStreamReader* r = xr_new<CFileStreamReader>();
 	r->construct(fname, BIG_FILE_READER_WINDOW_SIZE);
@@ -1280,14 +1278,14 @@ void CLocatorAPI::file_from_cache_impl(CStreamReader*& R, LPSTR fname, const fil
 }
 
 template <typename T>
-void CLocatorAPI::file_from_cache(T*& R, LPSTR fname, const u32& fname_size, const file& desc, LPCSTR& source_name)
+void CLocatorAPI::file_from_cache(T*& R, LPSTR fname, const u32& fname_size, const file& desc, LPCSTR& source_name, shared_str* origin)
 {
 #ifdef DEBUG
     if (m_Flags.is(flCacheFiles))
         check_cached_files(fname, fname_size, desc, source_name);
 #endif // DEBUG
 
-	file_from_cache_impl(R, fname, desc);
+	file_from_cache_impl(R, fname, desc, origin);
 }
 
 void CLocatorAPI::file_from_archive(IReader*& R, LPCSTR fname, const file_open_data& data)
@@ -1469,7 +1467,7 @@ bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname,
 }
 
 template <typename T>
-T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)
+T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname, shared_str* origin)
 {
 	T* R = 0;
 	string_path fname;
@@ -1485,9 +1483,19 @@ T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)
 
 	// OK, analyse
 	if (data.desc.vfs == u32(-1))
-		file_from_cache(R, fname, sizeof(fname), data.desc, source_name);
+		file_from_cache(R, fname, sizeof(fname), data.desc, source_name, origin);
 	else
+	{
 		file_from_archive(R, fname, data);
+		if (origin && *data.archive_path)
+		{
+			LPCSTR basename = *data.archive_path;
+			for (LPCSTR cursor = basename; *cursor; ++cursor)
+				if (*cursor == '\\' || *cursor == '/')
+					basename = cursor + 1;
+			*origin = xr_string("archive: ").append(basename).c_str();
+		}
+	}
 
 #ifdef DEBUG
     if (R && m_Flags.is(flBuildCopy | flReady))
@@ -1508,6 +1516,12 @@ CStreamReader* CLocatorAPI::rs_open(LPCSTR path, LPCSTR _fname)
 IReader* CLocatorAPI::r_open(LPCSTR path, LPCSTR _fname)
 {
 	return (r_open_impl<IReader>(path, _fname));
+}
+
+IReader* CLocatorAPI::r_open_config(LPCSTR name, shared_str& origin)
+{
+	origin = nullptr;
+	return r_open_impl<IReader>(nullptr, name, &origin);
 }
 
 void CLocatorAPI::r_close(IReader*& fs)

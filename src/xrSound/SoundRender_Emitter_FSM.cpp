@@ -45,9 +45,7 @@ void CSoundRender_Emitter::update(float dt)
 	}
 
 	if (m_current_state != stStopped && !_valid(p_source.position))
-	{
-		m_current_state = stStopped;
-	}
+		i_stop();
 
 	// demonized: add preplay update, calculate delay based on distance and speed of sound
 	// Adaptation for user experience

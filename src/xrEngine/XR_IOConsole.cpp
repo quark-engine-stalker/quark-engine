@@ -149,6 +149,8 @@ CConsole::CConsole()
 	Device.seqResolutionChanged.Add(this);
 }
 
+static int g_detail_min_size_migrated = 0;
+
 void CConsole::Initialize()
 {
 	scroll_delta = 0;
@@ -177,6 +179,8 @@ void CConsole::Initialize()
 	// Commands
 	extern void CCC_Register();
 	CCC_Register();
+	static CCC_Integer migration("quark_detail_min_size_migrated", &g_detail_min_size_migrated, 0, 1);
+	AddHiddenCommand(&migration);
 	Debug.set_crashhandler(&DumpConsoleVariablesOnCrash);
 }
 
@@ -745,6 +749,18 @@ void CConsole::SelectCommand()
 void CConsole::Execute(LPCSTR cmd)
 {
 	ExecuteCommand(cmd, false);
+}
+
+void CConsole::LoadUserConfig()
+{
+	g_detail_min_size_migrated = 0;
+	ExecuteScript(ConfigFile);
+	// Upgrade the old profile once. cfg_save persists the marker alongside the setting.
+	if (!g_detail_min_size_migrated && GetCommand("r__detail_min_size"))
+	{
+		Execute("r__detail_min_size 6");
+		g_detail_min_size_migrated = 1;
+	}
 }
 
 void CConsole::ExecuteScript(LPCSTR str)

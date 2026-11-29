@@ -29,6 +29,13 @@ public:
 		COUNT_KB_BUTTONS = 256
 	};
 
+	enum KeyModifier : u8
+	{
+		KeyModCtrl = 1,
+		KeyModShift = 2,
+		KeyModAlt = 4
+	};
+
 	struct sxr_mouse
 	{
 		DIDEVCAPS capabilities;
@@ -57,6 +64,9 @@ private:
 
 	//----------------------
 	BOOL KBState[COUNT_KB_BUTTONS];
+	bool m_suppressed_keys[COUNT_KB_BUTTONS] = {};
+	int m_dispatch_modifiers = -1;
+	u8 keyboard_modifiers() const;
 
 	HRESULT CreateInputDevice(LPDIRECTINPUTDEVICE8* device, GUID guidDevice,
 	                          const DIDATAFORMAT* pdidDataFormat, u32 dwFlags,
@@ -83,6 +93,8 @@ public:
 	void iCapture(IInputReceiver* pc);
 	void iRelease(IInputReceiver* pc);
 	BOOL iGetAsyncKeyState(int dik);
+	u8 iGetKeyModifiers() const;
+	void SuppressKeyUntilRelease(int dik);
 	BOOL iGetAsyncBtnState(int btn);
 	void iGetLastMouseDelta(Ivector2& p) { p.set(offs[0], offs[1]); }
 

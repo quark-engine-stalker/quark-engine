@@ -165,23 +165,16 @@ void CLevel::IR_OnKeyboardPress(int key)
 
 	bool b_ui_exist = (!!CurrentGameUI());
 
-	EGameActions _curr = get_binded_action(key);
+	EGameActions _curr = get_binded_action_on_press(key);
 
     if (_curr == kEDITOR)
     {
-        if (!Device.imgui_shown())
-        {
-            Device.imgui().Show();
-            return;
-        }
-
-        if (!Device.imgui().is_input())
-        {
-            Device.imgui().EnableInput();
-            return;
-        }
-
-        Device.imgui().Show(false);
+        Device.imgui().ToggleEditor();
+        return;
+    }
+    if (_curr == kQUARK_PANEL)
+    {
+        Device.imgui().ToggleMTPanelShortcut(key);
         return;
     }
 

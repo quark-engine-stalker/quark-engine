@@ -62,6 +62,7 @@ namespace luabind
             >;
 
 			lua_State* L = m_self.state();
+			detail::prepare_lua_call(L);
 			m_self.get(L);
             assert(!lua_isnil(L, -1));
 			detail::do_call_member_selection(L, name);
@@ -84,6 +85,7 @@ namespace luabind
         {
             detail::default_policy::generate_converter<bool, detail::Direction::lua_to_cpp>::type converter;
             lua_State* L = m_self.state();
+            detail::prepare_lua_call(L);
             const int top = lua_gettop(L);
 
             m_self.get(L);
@@ -124,6 +126,7 @@ namespace luabind
         void call_void_noargs(char const* name) const
         {
             lua_State* L = m_self.state();
+            detail::prepare_lua_call(L);
             const int top = lua_gettop(L);
 
             m_self.get(L);
@@ -150,6 +153,7 @@ namespace luabind
         void call_void_unsigned(char const* name, unsigned int value) const
         {
             lua_State* L = m_self.state();
+            detail::prepare_lua_call(L);
             const int top = lua_gettop(L);
 
             m_self.get(L);

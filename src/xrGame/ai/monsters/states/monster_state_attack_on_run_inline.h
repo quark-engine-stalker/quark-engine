@@ -468,63 +468,66 @@ void ATTACK_ON_RUN_STATE::update_attack()
 	}
 	else if (!m_is_jumping && !object->anim().has_override_animation() && m_phaze == go_close)
 	{
-		ENEMIES_MAP const& memory = object->EnemyMemory.get_memory();
 		CEntityAlive const* const main_enemy = object->EnemyMan.get_enemy();
 		m_enemy_to_attack = main_enemy;
 
 		bool can_attack = false;
-		for (ENEMIES_MAP::const_iterator it = memory.begin();
-		     it != memory.end();
-		     ++it)
 		{
-			CEntityAlive const* const enemy = it->first;
-			Fvector const enemy_pos = enemy == main_enemy ? m_predicted_enemy_pos : enemy->Position();
+			xrCriticalSectionGuard memory_guard(object->EnemyMemory.memory_lock());
+			ENEMIES_MAP const& memory = object->EnemyMemory.get_memory();
+			for (ENEMIES_MAP::const_iterator it = memory.begin();
+			     it != memory.end();
+			     ++it)
+			{
+				CEntityAlive const* const enemy = it->first;
+				Fvector const enemy_pos = enemy == main_enemy ? m_predicted_enemy_pos : enemy->Position();
 
 #ifdef DEBUG_STATE
-			debug::text_tree& text_tree		=	DBG().get_text_tree().find_or_add("ActorView");
+				debug::text_tree& text_tree		=	DBG().get_text_tree().find_or_add("ActorView");
 #endif // #ifdef DEBUG_STATE
 
-			float velocity = object->movement().speed();
-			Fvector self_to_enemy_xz = enemy_pos - object->Position();
-			self_to_enemy_xz.y = 0;
-			float const current_atack_dist = magnitude(self_to_enemy_xz);
+				float velocity = object->movement().speed();
+				Fvector self_to_enemy_xz = enemy_pos - object->Position();
+				self_to_enemy_xz.y = 0;
+				float const current_atack_dist = magnitude(self_to_enemy_xz);
 
-			float const prepare_atack_dist = m_animation_hit_time[m_attack_side] * velocity;
-			float const melee_max_distance = object->MeleeChecker.get_max_distance();
-			float const melee_min_distance = object->MeleeChecker.get_min_distance();
+				float const prepare_atack_dist = m_animation_hit_time[m_attack_side] * velocity;
+				float const melee_max_distance = object->MeleeChecker.get_max_distance();
+				float const melee_min_distance = object->MeleeChecker.get_min_distance();
 
-			float const allowed_atack_distance = (prepare_atack_dist + melee_max_distance) * 0.9f;
-			float const disallowed_atack_distance = (prepare_atack_dist + melee_min_distance * 0.5f) * 0.9f;
+				float const allowed_atack_distance = (prepare_atack_dist + melee_max_distance) * 0.9f;
+				float const disallowed_atack_distance = (prepare_atack_dist + melee_min_distance * 0.5f) * 0.9f;
 
-			Fvector self_direction_xz = object->Direction();
-			self_direction_xz.y = 0;
-			float const attack_angle = angle_between_vectors(self_to_enemy_xz, self_direction_xz);
+				Fvector self_direction_xz = object->Direction();
+				self_direction_xz.y = 0;
+				float const attack_angle = angle_between_vectors(self_to_enemy_xz, self_direction_xz);
 
-			bool const good_attack_angle = attack_angle < deg2rad(30.f);
+				bool const good_attack_angle = attack_angle < deg2rad(30.f);
 
-			//bool const see_enemy_now		=	object->EnemyMan.see_enemy_now(enemy);
-			bool const good_attack_dist = current_atack_dist < allowed_atack_distance &&
-				current_atack_dist > disallowed_atack_distance;
+				//bool const see_enemy_now		=	object->EnemyMan.see_enemy_now(enemy);
+				bool const good_attack_dist = current_atack_dist < allowed_atack_distance &&
+					current_atack_dist > disallowed_atack_distance;
 
-			if (current_atack_dist < disallowed_atack_distance &&
-				m_phaze == go_close &&
-				current_time() > m_phaze_chosen_time + 3000 &&
-				enemy == main_enemy)
-			{
-				set_movement_phaze(go_prepare);
-			}
+				if (current_atack_dist < disallowed_atack_distance &&
+					m_phaze == go_close &&
+					current_time() > m_phaze_chosen_time + 3000 &&
+					enemy == main_enemy)
+				{
+					set_movement_phaze(go_prepare);
+				}
 
 #ifdef DEBUG_STATE
-			text_tree.add_line					("good_attack_angle", good_attack_angle);
-			//text_tree.add_line					("see_enemy_now", see_enemy_now);
-			text_tree.add_line					("good_attack_dist", good_attack_dist);
+				text_tree.add_line					("good_attack_angle", good_attack_angle);
+				//text_tree.add_line					("see_enemy_now", see_enemy_now);
+				text_tree.add_line					("good_attack_dist", good_attack_dist);
 #endif // #ifdef DEBUG_STATE
 
-			if (good_attack_angle && good_attack_dist)
-			{
-				can_attack = true;
-				m_enemy_to_attack = enemy;
-				break;
+				if (good_attack_angle && good_attack_dist)
+				{
+					can_attack = true;
+					m_enemy_to_attack = enemy;
+					break;
+				}
 			}
 		}
 

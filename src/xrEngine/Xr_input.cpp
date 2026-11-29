@@ -233,7 +233,14 @@ void CInput::KeyUpdate()
 				continue; //skip one-frame pause key on-off switch
 			}
 		}
-		KBState[od[idx].dwOfs] = od[idx].dwData & 0x80;
+		const auto dik = od[idx].dwOfs;
+		KBState[dik] = od[idx].dwData & 0x80;
+#ifndef _EDITOR
+		if (Device.dwPrecacheFrame && !KBState[dik])
+			m_suppressed_keys[dik] = false;
+#endif
+		// Snapshot the chord before later buffered releases change the keyboard state.
+		od[idx].uAppData = keyboard_modifiers();
 	}
 
 #ifndef _EDITOR
@@ -254,12 +261,21 @@ void CInput::KeyUpdate()
 	if (Device.dwPrecacheFrame == 0)
 #endif
 	{
+		const int previous_modifiers = m_dispatch_modifiers;
 		for (u32 i = 0; i < dwElements; i++)
 		{
-			if (od[i].uAppData == 666) //ignored action
+			if (od[i].uAppData == 666) // ignored pause release
 				continue;
 
 			key = od[i].dwOfs;
+			if (m_suppressed_keys[key])
+			{
+				if (!(od[i].dwData & 0x80))
+					m_suppressed_keys[key] = false;
+				continue;
+			}
+
+			m_dispatch_modifiers = int(od[i].uAppData);
 			if (od[i].dwData & 0x80)
 				cbStack.back()->IR_OnKeyboardPress(key);
 			else
@@ -272,8 +288,9 @@ void CInput::KeyUpdate()
 			}
 		}
 
+		m_dispatch_modifiers = previous_modifiers;
 		for (u32 i = 0; i < COUNT_KB_BUTTONS; i++)
-			if (KBState[i])
+			if (KBState[i] && !m_suppressed_keys[i])
 				cbStack.back()->IR_OnKeyboardHold(i);
 	}
 
@@ -420,6 +437,24 @@ bool CInput::dik_to_text(int dik, bool shift, bool caps, bool ctrl, bool alt, bo
 #define MOUSE_1 (0xED + 100)
 #define MOUSE_8 (0xED + 107)
 
+u8 CInput::keyboard_modifiers() const
+{
+	return (KBState[DIK_LCONTROL] || KBState[DIK_RCONTROL] ? KeyModCtrl : 0)
+		| (KBState[DIK_LSHIFT] || KBState[DIK_RSHIFT] ? KeyModShift : 0)
+		| (KBState[DIK_LALT] || KBState[DIK_RALT] ? KeyModAlt : 0);
+}
+
+u8 CInput::iGetKeyModifiers() const
+{
+	return m_dispatch_modifiers >= 0 ? u8(m_dispatch_modifiers) : keyboard_modifiers();
+}
+
+void CInput::SuppressKeyUntilRelease(int dik)
+{
+	if (unsigned(dik) < COUNT_KB_BUTTONS)
+		m_suppressed_keys[dik] = true;
+}
+
 BOOL CInput::iGetAsyncKeyState(int dik)
 {
 	if (dik < COUNT_KB_BUTTONS)
@@ -482,15 +517,15 @@ void CInput::MouseUpdate()
 	{
 		switch (od[i].dwOfs)
 		{
-		case DIMOFS_X:
+		case offsetof(DIMOUSESTATE, lX):
 			offs[0] += od[i].dwData;
 			timeStamp[0] = od[i].dwTimeStamp;
 			break;
-		case DIMOFS_Y:
+		case offsetof(DIMOUSESTATE, lY):
 			offs[1] += od[i].dwData;
 			timeStamp[1] = od[i].dwTimeStamp;
 			break;
-		case DIMOFS_Z:
+		case offsetof(DIMOUSESTATE, lZ):
 			offs[2] += od[i].dwData;
 			timeStamp[2] = od[i].dwTimeStamp;
 			break;
@@ -654,7 +689,8 @@ void CInput::iCapture(IInputReceiver* p)
 {
 	VERIFY(p);
 	if (pMouse) MouseUpdate();
-	if (pKeyboard) KeyUpdate();
+	// A keyboard shortcut can change the receiver while this event batch is still being dispatched.
+	if (pKeyboard && m_dispatch_modifiers < 0) KeyUpdate();
 
 	// change focus
 	if (!cbStack.empty())
@@ -698,6 +734,7 @@ void CInput::OnAppActivate(void)
 		CurrentIR()->IR_OnActivate();
 
 	SetAllAcquire(true);
+	ZeroMemory(m_suppressed_keys, sizeof(m_suppressed_keys));
 	ZeroMemory(mouseState, sizeof(mouseState));
 	ZeroMemory(KBState, sizeof(KBState));
 	ZeroMemory(timeStamp, sizeof(timeStamp));
@@ -723,6 +760,7 @@ void CInput::DeactivateSoft()
 	if (CurrentIR())
 		CurrentIR()->IR_OnDeactivate();
 
+	ZeroMemory(m_suppressed_keys, sizeof(m_suppressed_keys));
 	ZeroMemory(mouseState, sizeof(mouseState));
 	ZeroMemory(KBState, sizeof(KBState));
 	ZeroMemory(timeStamp, sizeof(timeStamp));

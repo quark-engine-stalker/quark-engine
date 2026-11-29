@@ -176,8 +176,8 @@ float ps_r__Detail_l_aniso = 0.25f;
 float ps_r__Detail_density = 0.3f;
 // Layers of grass a view ray keeps: denser grass along a low ray is hidden behind them and not drawn (0 = all drawn)
 float ps_r__detail_lod = 256.f;
-// Grass clumps smaller on the display than this radius in pixels are not drawn: their blades are thinner than a pixel there
-float ps_r__detail_min_size = 4.f;
+// Below this display-space radius, stable thinning fades clumps out instead of removing the whole distant band.
+float ps_r__detail_min_size = 6.f; //The optimal value is 6, while the default value is 4.
 // Layers of grass a sun ray keeps in the shadow cascades: the rest only shade the same shadow map texels again (0 = all)
 float ps_r__detail_sun_lod = 512.f;
 // Grass draws into the sun shadow maps at this fraction of their resolution (1 = full): its own depth map, merged by the
@@ -200,7 +200,7 @@ float ps_r__GLOD_ssa_start = 256.f;
 float ps_r__GLOD_ssa_end = 64.f;
 float ps_r__LOD = 0.75f;
 //. float		ps_r__LOD_Power				=  1.5f	;
-float ps_r__ssaDISCARD = 3.5f; //RO
+float ps_r__ssaDISCARD = r_ssa_discard_max;
 int ps_r__portal_traverse_optimized = 1;
 int ps_r__static_multifrustum = 1;
 int ps_r__visibility_submission = 1;
@@ -613,6 +613,27 @@ public:
 		CCC_TokenSaved::Execute(args);
 		if (*value != previous)
 			upscaler::request(); // the scene's targets and the upscaler only, at the next frame
+	}
+};
+
+class CCC_GeometryOverdraw : public CCC_Integer
+{
+public:
+	using CCC_Integer::CCC_Integer;
+	void Save(IWriter*) override {}
+};
+
+class CCC_SsaDiscard : public CCC_Float
+{
+public:
+	using CCC_Float::CCC_Float;
+	void Execute(LPCSTR args) override
+	{
+		const float requested = float(atof(args));
+		if (!std::isfinite(requested) || requested < 0.f)
+			InvalidSyntax();
+		else
+			*value = _min(requested, max); // Old configs and mods can still request a higher cutoff.
 	}
 };
 
@@ -1186,6 +1207,8 @@ void xrRender_initconsole()
 
 	// Common
 	CMD1(CCC_Screenshot, "screenshot");
+	extern int ps_r4_geometry_overdraw;
+	CMD4(CCC_GeometryOverdraw, "r4_geometry_overdraw", &ps_r4_geometry_overdraw, 0, 1);
 
 	//	Igor: just to test bug with rain/particles corruption
 	CMD1(CCC_RestoreQuadIBData, "r_restore_quad_ib_data");
@@ -1198,7 +1221,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Float,		"r__wallmark_shift_v",	&ps_r__WallmarkSHIFT_V,		0.0f,	1.f		);
 	CMD1(CCC_ModelPoolStat,"stat_models"		);
 #endif // DEBUG
-	CMD4(CCC_Float, "r__ssa_discard", &ps_r__ssaDISCARD, 0.0f, 50.0f);
+	CMD4(CCC_SsaDiscard, "r__ssa_discard", &ps_r__ssaDISCARD, 0.f, r_ssa_discard_max);
 	CMD4(CCC_Integer, "r__portal_traverse_optimized", &ps_r__portal_traverse_optimized, 0, 1);
 	CMD4(CCC_Integer, "r__static_multifrustum", &ps_r__static_multifrustum, 0, 1);
 	CMD4(CCC_Integer, "r__visibility_submission", &ps_r__visibility_submission, 0, 1);

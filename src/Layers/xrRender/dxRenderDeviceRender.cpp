@@ -410,7 +410,7 @@ void dxRenderDeviceRender::End()
             low_latency::present_end(m_lastPresentResult == S_OK);
             if (FAILED(m_lastPresentResult) && m_lastPresentResult != previousResult)
                 EngineErrorLogger::ReportRenderFailure(m_lastPresentResult,
-                    HW.pDevice ? HW.pDevice->GetDeviceRemovedReason() : m_lastPresentResult,
+                    HW.pDevice ? HW.pDevice->GetDeviceRemovedReason() : S_OK,
                     "IDXGISwapChain::Present", __FILE__, __LINE__, __FUNCTION__);
 		}
 
