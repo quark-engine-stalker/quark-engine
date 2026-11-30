@@ -39,41 +39,29 @@ bool xrServer::Process_event_reject(NET_Packet& P, const ClientID sender, const 
 	xr_vector<u16>::iterator c = std::find(C.begin(), C.end(), id_entity);
 	if (c == C.end())
 	{
-		xr_string clildrenList;
-		for (const u16& childID : e_parent->children)
+		xr_string children_list;
+		for (u16 child_id : e_parent->children)
 		{
-			clildrenList.append("! ").append(game->get_entity_from_eid(childID)->name_replace()).append("\n");
+			const auto name = ent_name_safe(child_id);
+			children_list.append("! ").append(name.c_str()).append("\n");
 		}
 		Msg("! WARNING: SV: can't find child [%s] of parent [%s]! Children list:\n%s", e_entity->name_replace(),
-		    e_parent->name_replace(), clildrenList.c_str());
+		    e_parent->name_replace(), children_list.c_str());
 		return false;
 	}
 
-	if (0xffff == e_entity->ID_Parent)
-	{
-#ifndef MASTER_GOLD
-		Msg	("! ERROR: can't detach independant object. entity[%s][%d], parent[%s][%d], section[%s]",
-			e_entity->name_replace(), id_entity, e_parent->name_replace(), id_parent, e_entity->s_name.c_str() );
-#endif // #ifndef MASTER_GOLD
-		return (false);
-	}
-
-	// Rebuild parentness
-	//.	Msg("---ID_Parent [%d], id_parent [%d]", e_entity->ID_Parent, id_parent);
-
-	//R_ASSERT(e_entity->ID_Parent == id_parent);
 	if (e_entity->ID_Parent != id_parent)
 	{
 		Msg("! ERROR: e_entity->ID_Parent = [%d]  parent = [%d][%s]  entity_id = [%d]  frame = [%d]",
 		    e_entity->ID_Parent, id_parent, e_parent->name_replace(), id_entity, Device.dwFrame);
-		//it can't be !!!
+		C.erase(std::remove(c, C.end(), id_entity), C.end());
+		return false;
 	}
 
 	game->OnDetach(id_parent, id_entity);
 
-	//R_ASSERT3(C.end()!=c,e_entity->name_replace(),e_parent->name_replace());
 	e_entity->ID_Parent = 0xffff;
-	C.erase(c);
+	C.erase(std::remove(C.begin(), C.end(), id_entity), C.end());
 
 	// Signal to everyone (including sender)
 	if (send_message)

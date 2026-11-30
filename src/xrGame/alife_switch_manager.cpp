@@ -23,23 +23,6 @@
 
 using namespace ALife;
 
-struct remove_non_alife_controlled_predicate
-{
-	xrServer* m_server;
-
-	IC remove_non_alife_controlled_predicate(xrServer* server)
-	{
-		VERIFY(server);
-		m_server = server;
-	}
-
-	IC bool operator()(const ALife::_OBJECT_ID& id) const
-	{
-		CSE_Abstract* object = m_server->game->get_entity_from_eid(id);
-		return (!object || !object->m_bALifeControl);
-	}
-};
-
 CALifeSwitchManager::~CALifeSwitchManager()
 {
 }
@@ -76,14 +59,19 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 	START_PROFILE("ALife/switch/remove_online")
 		object->m_bOnline = false;
 
-		// Drop client-only children (m_bALifeControl=false, e.g. an online npc's
-		// bolt): they aren't in objects(), so add_offline_impl can't handle them.
+		// Only carry this object's ALife children into its offline inventory.
 		m_saved_chidren = object->children;
+		xr_unordered_set<ALife::_OBJECT_ID> saved_ids;
 		m_saved_chidren.erase(
 			std::remove_if(
 				m_saved_chidren.begin(),
 				m_saved_chidren.end(),
-				remove_non_alife_controlled_predicate(&server())
+				[this, object, &saved_ids](ALife::_OBJECT_ID id)
+				{
+					const CSE_Abstract* child = server().game->get_entity_from_eid(id);
+					return !child || child->ID_Parent != object->ID || !child->m_bALifeControl ||
+						!saved_ids.insert(id).second;
+				}
 			),
 			m_saved_chidren.end()
 		);

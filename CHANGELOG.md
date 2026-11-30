@@ -12,16 +12,18 @@ NEW:
 
 FIXES:
 
-- Fixed a crash when refreshing a trader's inventory if an item's class is not specified
-- Fixed a crash when equipping a modified weapon if its model lacks a shell ejection point
+- Fixed a crash when refreshing a trader's inventory if an item had no class defined
+- Fixed a crash when equipping a modded weapon if its model lacked a shell ejection point
 - Fixed a crash when picking up a weapon again after removing its scope while holding it
-- Fixed a data race that could cause a crash when changing a model's texture or shader during rendering
-- Fixed errors in reading text animations, console commands, and filters
-- Fixed errors related to 64-bit address handling and third-party libraries
+- Resolved a data race that could cause a crash when changing a model's texture or shader during rendering
+- Fixed errors in parsing text animations, console commands, and filters
+- Fixed issues with 64-bit address handling and third-party libraries
 - Fixed a race condition during NPC updates that could cause a crash when Lua scripts were executed concurrently
 - Fixed a rare crash related to the NPC memory system in mutants
+- Fixed a crash when colliding with a static object after a nearby physics object had been removed
+- Fixed a crash when leaving a location or loading another save if the owner's object list still contained a reference to an object that had changed ownership or been removed
 - Fixed excessive culling of distant vegetation
-- Fixed some issues in the engine's error logger and updated it to version 2.4
+- Fixed several issues in the engine's error logger and updated it to version 2.4
 - Ported some fixes from [xray-monolith 2026.11.27](https://github.com/themrdemonized/xray-monolith/releases/tag/2026.11.27)
 
 VER 1.5.2 [BUG FIXES & PERFORMANCE]

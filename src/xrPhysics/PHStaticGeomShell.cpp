@@ -19,10 +19,8 @@ void CPHStaticGeomShell::get_spatial_params()
 	spatialParsFromDGeom(dSpacedGeometry(), spatial.sphere.P, AABB, spatial.sphere.R);
 }
 
-void CPHStaticGeomShell::PhDataUpdate(dReal step)
+void CPHStaticGeomShell::PhDataUpdate(dReal)
 {
-	Island().Step(step);
-	Island().Unmerge();
 	PhysicsRefObject()->enable_notificate();
 	CPHUpdateObject::Deactivate();
 }

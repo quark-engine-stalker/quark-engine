@@ -19,6 +19,7 @@ class CPHStaticGeomShell :
 	virtual void EnableObject(CPHObject* obj) { CPHUpdateObject::Activate(); }
 	virtual dGeomID dSpacedGeom() { return dSpacedGeometry(); }
 	virtual void PhDataUpdate(dReal step);
+	ECastType CastType() override { return tpStaticShell; }
 
 	virtual void PhTune(dReal step)
 	{

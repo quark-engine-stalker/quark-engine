@@ -292,7 +292,9 @@ void NearCallback(CPHObject* obj1, CPHObject* obj2, dGeomID o1, dGeomID o2)
 	if (!island1->CanMerge(island2, MAX_CONTACTS)) return;
 	if (CollideIntoGroup(o1, o2, ContactGroup, island1, MAX_CONTACTS) != 0)
 	{
-		obj1->MergeIsland(obj2);
+		// A static shell has no body and must not retain a dynamic island link.
+		if (obj2->CastType() != CPHObject::tpStaticShell)
+			obj1->MergeIsland(obj2);
 		if (!obj2->is_active())obj2->EnableObject(obj1);
 	}
 }
