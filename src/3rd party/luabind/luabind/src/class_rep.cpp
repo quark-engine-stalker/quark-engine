@@ -27,9 +27,13 @@
 #include <utility>
 #include <luabind/detail/find_best_match.hpp>
 #include <luajit.h>
+#include <atomic>
+
+extern "C" LUA_API int luaJIT_getboundmember(lua_State*, int, int, int);
 
 using namespace luabind::detail;
 namespace {
+std::atomic<bool (*)()> member_lookup_enabled{nullptr};
 char static_lookup_descriptors_key;
 char static_lookup_factory_key;
 const char static_lookup_factory[] = R"lua(
@@ -252,40 +256,72 @@ int luabind::detail::class_rep::gettable(lua_State* L)
 		return 1;
 	}
 
-// First, look in the instance's table
-	detail::lua_reference const& tbl = obj->get_lua_table();
-	if (tbl.is_valid())
+	return get_member(L, obj, key);
+}
+
+void luabind::detail::set_member_lookup_enabled(bool (*enabled)())
+{
+	member_lookup_enabled.store(enabled, std::memory_order_relaxed);
+}
+
+int class_rep::get_member(lua_State* L, const object_rep* obj, const char* key)
+{
+	const lua_reference& instance = obj->get_lua_table();
+	const auto enabled = member_lookup_enabled.load(std::memory_order_relaxed);
+	if (key && enabled && enabled())
 	{
-		tbl.get(L);
+		const int result = luaJIT_getboundmember(L, 2, instance.registry_index(), m_table_ref.registry_index());
+		if (result > 0)
+			return 1;
+		if (result == 0)
+		{
+			// Cache binding locations only. A Lua override always wins, and the
+			// getter still reads the current object on every access.
+			auto& slot = m_recent_getters[static_cast<unsigned char>(*key) & 3];
+			if (!slot || std::strcmp(slot->first, key))
+			{
+				const auto it = m_getters.find(key);
+				if (it == m_getters.end())
+				{
+					lua_pushnil(L);
+					return 1;
+				}
+				slot = &*it;
+			}
+			const auto& getter = slot->second;
+			return getter.func(L, getter.pointer_offset);
+		}
+	}
+
+	// Ordinary dispatch, including metatable lookups with possible side effects.
+	if (instance.is_valid())
+	{
+		instance.get(L);
 		lua_pushvalue(L, 2);
 		lua_gettable(L, -2);
-		if (!lua_isnil(L, -1)) 
+		if (!lua_isnil(L, -1))
 		{
-			lua_remove(L, -2); // more table
+			lua_remove(L, -2);
 			return 1;
 		}
 		lua_pop(L, 2);
 	}
 
-// Then look in the class' table for this member
-	obj->crep()->get_table(L);
+	get_table(L);
 	lua_pushvalue(L, 2);
 	lua_gettable(L, -2);
-
-	if (!lua_isnil(L, -1)) 
+	if (!lua_isnil(L, -1))
 	{
-		lua_remove(L, -2); // more table
+		lua_remove(L, -2);
 		return 1;
 	}
 	lua_pop(L, 2);
-
-	map_class<const char*, callback, ltstr>::iterator j = m_getters.find(key);
-	if (j != m_getters.end())
+	if (!lua_isnil(L, 2))
 	{
-		// the name is a data member
-		return j->second.func(L, j->second.pointer_offset);
+		const auto it = m_getters.find(key);
+		if (it != m_getters.end())
+			return it->second.func(L, it->second.pointer_offset);
 	}
-
 	lua_pushnil(L);
 	return 1;
 }
@@ -1239,47 +1275,8 @@ int luabind::detail::class_rep::lua_class_gettable(lua_State* L)
 		return 1;
 	}
 	
-	// first look in the instance's table
-	detail::lua_reference const& tbl = obj->get_lua_table();
-	assert(tbl.is_valid());
-	tbl.get(L);
-	lua_pushvalue(L, 2);
-	lua_gettable(L, -2);
-	if (!lua_isnil(L, -1)) 
-	{
-		lua_remove(L, -2); // remove table
-		return 1;
-	}
-	lua_pop(L, 2);
-
-	// then look in the class' table
-	crep->get_table(L);
-	lua_pushvalue(L, 2);
-	lua_gettable(L, -2);
-
-	if (!lua_isnil(L, -1)) 
-	{
-		lua_remove(L, -2); // more table
-		return 1;
-	}
-
-	lua_pop(L, 2);
-
-	if (lua_isnil(L, 2))
-	{
-		lua_pushnil(L);
-		return 1;
-	}
-
-	map_class<const char*, class_rep::callback, ltstr>::iterator j = crep->m_getters.find(key);
-	if (j != crep->m_getters.end())
-	{
-		// the name is a data member
-		return j->second.func(L, j->second.pointer_offset);
-	}
-
-	lua_pushnil(L);
-	return 1;
+	assert(obj->get_lua_table().is_valid());
+	return crep->get_member(L, obj, key);
 }
 
 // called from the metamethod for __newindex

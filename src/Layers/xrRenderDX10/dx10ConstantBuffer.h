@@ -14,10 +14,10 @@ public:
 	bool Similar(dx10ConstantBuffer& _in);
 	ID3DBuffer* GetBuffer() { return m_pBuffer; }
 
-	void Flush() { Flush(m_uiBufferSize); }
+	bool Flush() { return Flush(m_uiBufferSize); }
 	// Makes at least bytes [0, size) current on the GPU. A discarded buffer keeps
 	// nothing else, so a later shader that reads more forces a new upload.
-	void Flush(u32 size);
+	bool Flush(u32 size);
 
 	//	Set copy data into constant buffer
 	//	Plain buffer member
@@ -36,7 +36,7 @@ private:
 	Fvector4* Access(u16 offset);
 	bool UpdateData(u16 offset, const void* data, u32 dataSize);
 	template <u32 Size>
-	bool UpdateDataFixed(u16 offset, const void* data);
+	bool UpdateDataFixed(u64 offset, const void* data);
 
 private:
 	shared_str m_strBufferName;

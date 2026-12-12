@@ -293,6 +293,7 @@ public:
 	Root& sections() { return DATA; }
 	Root const& sections() const { return DATA; }
 
+	const Item* find_item(LPCSTR S, LPCSTR L) const;
 	CLASS_ID r_clsid(LPCSTR S, LPCSTR L) const;
 	CLASS_ID r_clsid(const shared_str& S, LPCSTR L) const { return r_clsid(*S, L); }
 	LPCSTR r_string(LPCSTR S, LPCSTR L) const; // оставляет кавычки

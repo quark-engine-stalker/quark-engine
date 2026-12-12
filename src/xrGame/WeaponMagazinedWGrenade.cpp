@@ -671,6 +671,9 @@ bool CWeaponMagazinedWGrenade::Detach(LPCSTR item_section_name, bool b_spawn_ite
 
 void CWeaponMagazinedWGrenade::InitAddons()
 {
+	if (!m_bUseEngineAttachments)
+		return;
+
 	inherited::InitAddons();
 
 	if (GrenadeLauncherAttachable())

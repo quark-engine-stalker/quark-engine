@@ -84,6 +84,9 @@ namespace luabind::detail
 
 		bool has_static() const { return static_cast<bool>(call_fun_static); }
 
+		template <typename Callback>
+		const Callback* target() const { return call_fun.target<Callback>(); }
+
 	private:
         template <int ResInit, typename... Args, typename... Policies>
         overload_rep(const bool isConst, const imdexlib::typelist<Args...>, const std::integral_constant<int, ResInit>, const policy_cons<Policies...>)

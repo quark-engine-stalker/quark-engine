@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "../xrGame/quark_lua_optimizer.h"
 #include "xrServer_Objects_ALife.h"
 #include "xrServer_script_macroses.h"
 
@@ -77,6 +78,7 @@ void CSE_ALifeDynamicObject::script_register(lua_State* L)
 			CSE_ALifeObject
 		)
 	];
+	quark_lua::register_server_metadata(L);
 }
 
 void CSE_ALifeDynamicObjectVisual::script_register(lua_State* L)

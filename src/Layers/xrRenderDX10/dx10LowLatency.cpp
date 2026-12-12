@@ -8,10 +8,8 @@
 #include <nvapi.h>
 #include <d3d11_4.h>
 #include <atomic>
+#include <mutex>
 
-// By default DXGI queues 3 frames, so at the GPU limit input waits for all of them: 47 ms on the 1080p stand.
-// on:     a queue of 1 frame and a wait before input that leaves Present blocking for 1 ms. 17 ms, same FPS, any GPU.
-// reflex: the same idea in the NVIDIA driver. 16.5 ms, but the driver leaves the GPU idle ~1.2 ms a frame: -10 % FPS.
 namespace
 {
 enum { mode_off, mode_on, mode_reflex, mode_reflex_boost };
@@ -31,12 +29,8 @@ NvU64 frame_id = 0;
 double wait_us = 0.0;
 u64 last_limited_start = 0;
 u64 present_start = 0;
-// QUARK-PANEL: the wait before the input, so it can tell a video card limit (the wait grows) from a processor limit
-u64 wait_ticks = 0, wait_window = 0;
-u32 wait_frames = 0;
-float wait_ms_shown = 0.f;
 
-// QUARK-PANEL: start of frame -> GPU finished the frame, by a GPU fence. Runs only while the panel shows the numbers.
+// The panel measures input to the end of rendering, with one fence marker before each Present.
 constexpr u32 meter_slots = 64;
 constexpr u32 meter_settle_frames = 30;
 constexpr u32 mode_count = 4;
@@ -48,69 +42,132 @@ bool meter_requested = false;
 bool meter_active = false;
 u64 meter_frame_start = 0;
 u64 meter_value = 0;
+u64 meter_first_value = 0;
+int meter_gpu_pending = -1;
 HANDLE meter_work = nullptr;
 HANDLE meter_events[meter_slots];
-u64 meter_start[meter_slots];
-u32 meter_mode[meter_slots];
-u32 meter_generation[meter_slots];
-// A new frame limit or VSync makes a new generation: the numbers of the old one do not compare with it
+struct meter_view
+{
+	Fvector position;
+	Fvector direction;
+	float fov;
+
+	bool matches(const meter_view& other) const
+	{
+		return position.distance_to_sqr(other.position) <= 0.25f && direction.dotproduct(other.direction) >= 0.996f &&
+			fabsf(fov - other.fov) <= 0.5f;
+	}
+};
+
+meter_view current_view()
+{
+	return {Device.vCameraPosition, Device.vCameraDirection, Device.fFOV};
+}
+
+struct meter_frame
+{
+	ID3D11Fence* fence;
+	u64 start;
+	u32 mode, generation, activation;
+	int gpu_pending;
+	meter_view view;
+};
+meter_frame meter_frames[meter_slots];
+
+// Old modes in this generation can be compared after switching back to the same scene.
 u32 generation = 0;
+u32 activation = 0;
 int generation_limit = -1;
 bool generation_vsync = false;
 std::atomic<long> meter_pending{0};
-std::atomic<float> mode_ms[mode_count];
-std::atomic<float> mode_fps[mode_count];
+struct meter_result
+{
+	IRenderDeviceRender::latency_report::sample sample;
+	u64 updated = 0;
+	u32 generation = 0, activation = 0;
+	meter_view view;
+};
+std::mutex meter_results_mutex;
+meter_result meter_results[mode_count];
 
-// Publishes once a second, per mode. A mode's first frames, and frames after nobody looked, are not counted.
+void restart_meter()
+{
+	++generation;
+	meter_frame_start = 0;
+	meter_first_value = meter_value;
+	meter_gpu_pending = -1;
+}
+
+void reset_wait()
+{
+	wait_us = 0.0;
+	last_limited_start = 0;
+	if (applied_mode == mode_on)
+		frame_open = false;
+}
+
 void meter_thread(void*)
 {
 	const u64 second = CPU::qpc_freq;
-	u64 next = 0, window_start = 0, last_done = 0, sum = 0;
-	u32 window_mode = mode_count, window_generation = 0, settle = 0, count = 0;
+	u64 next = 0, window_start = 0, sum = 0, queue_sum = 0;
+	u32 window_generation = 0, window_activation = 0, settle = 0, count = 0;
+	meter_view window_view{};
+	bool stable_view = false;
 	while (WaitForSingleObject(meter_work, INFINITE) == WAIT_OBJECT_0)
 	{
-		const u32 slot = u32(next++ % meter_slots);
-		const bool done = WaitForSingleObject(meter_events[slot], 1000) == WAIT_OBJECT_0;
-		const u64 now = CPU::QPC();
-		const u32 mode = meter_mode[slot];
-		const u32 slot_generation = meter_generation[slot];
-		const u64 start = meter_start[slot];
-		--meter_pending;
-		if (!done)
-			continue;
-		// The only writer of the numbers clears them, so no old window publishes after the clear
-		if (slot_generation != window_generation)
+		const u64 value = ++next;
+		const u32 slot = u32((value - 1) % meter_slots);
+		auto frame = meter_frames[slot];
+		u64 completed = frame.fence->GetCompletedValue();
+		if (completed < value)
 		{
-			window_generation = slot_generation;
-			window_mode = mode_count;
-			for (u32 index = 0; index < mode_count; ++index)
-			{
-				mode_ms[index] = 0.f;
-				mode_fps[index] = 0.f;
-			}
+			WaitForSingleObject(meter_events[slot], 1000);
+			// A timed-out notification from an earlier use of the slot may still wake the event.
+			completed = frame.fence->GetCompletedValue();
 		}
-		if (mode != window_mode || now - last_done > second / 2)
+		const u64 now = CPU::QPC();
+		frame.fence->Release();
+		--meter_pending;
+		if (completed == UINT64_MAX || completed < value || frame.gpu_pending < 0 ||
+			frame.activation != window_activation || frame.generation != window_generation)
 		{
-			window_mode = mode;
+			window_generation = frame.generation;
+			window_activation = frame.activation;
 			settle = meter_settle_frames;
 		}
-		last_done = now;
 		if (settle)
 		{
 			--settle;
 			window_start = now;
 			sum = 0;
+			queue_sum = 0;
 			count = 0;
 			continue;
 		}
-		sum += now - start;
+		if (!count)
+		{
+			window_view = frame.view;
+			stable_view = true;
+		}
+		stable_view = stable_view && window_view.matches(frame.view);
+		sum += now - frame.start;
+		queue_sum += frame.gpu_pending;
 		++count;
 		if (now - window_start >= second)
 		{
-			mode_ms[mode] = float(double(sum) / double(count) * 1000.0 / double(second));
-			mode_fps[mode] = float(double(count) * double(second) / double(now - window_start));
+			std::lock_guard<std::mutex> lock(meter_results_mutex);
+			auto& result = meter_results[frame.mode];
+			result.sample.ms = float(double(sum) / double(count) * 1000.0 / double(second));
+			result.sample.fps = float(double(count) * double(second) / double(now - window_start));
+			result.sample.gpu_pending = float(double(queue_sum) / double(count));
+			result.sample.same_view = stable_view;
+			result.generation = frame.generation;
+			result.activation = frame.activation;
+			result.updated = now;
+			result.view = window_view;
 			window_start = now;
 			sum = 0;
+			queue_sum = 0;
 			count = 0;
 		}
 	}
@@ -118,14 +175,14 @@ void meter_thread(void*)
 
 bool meter_ready()
 {
-	if (meter_fence)
-		return true;
 	if (meter_failed)
 		return false;
+	if (meter_fence)
+		return true;
 
 	ID3D11Device5* device = nullptr;
 	meter_failed = FAILED(HW.pDevice->QueryInterface(__uuidof(ID3D11Device5), (void**)&device)) ||
-		FAILED(device->CreateFence(0, D3D11_FENCE_FLAG_NONE, __uuidof(ID3D11Fence), (void**)&meter_fence)) ||
+		FAILED(device->CreateFence(meter_value, D3D11_FENCE_FLAG_NONE, __uuidof(ID3D11Fence), (void**)&meter_fence)) ||
 		FAILED(HW.pContext->QueryInterface(__uuidof(ID3D11DeviceContext4), (void**)&meter_context));
 	_RELEASE(device);
 	if (meter_failed)
@@ -139,30 +196,60 @@ bool meter_ready()
 		meter_work = CreateSemaphoreW(nullptr, 0, meter_slots, nullptr);
 		for (HANDLE& event : meter_events)
 			event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+		if (!meter_work || std::any_of(std::begin(meter_events), std::end(meter_events), [](HANDLE event) { return !event; }))
+		{
+			for (HANDLE& event : meter_events)
+				if (event)
+					CloseHandle(event);
+			if (meter_work)
+				CloseHandle(meter_work);
+			meter_work = nullptr;
+			meter_failed = true;
+			return false;
+		}
 		thread_spawn(meter_thread, "Latency meter", 0, nullptr);
 	}
 	return true;
 }
 
-void meter_present_done()
+void meter_present_begin()
 {
-	const u64 start = meter_frame_start;
-	meter_frame_start = 0;
-	meter_active = meter_requested;
-	meter_requested = false;
-	if (!start || meter_pending >= long(meter_slots) || !meter_ready())
+	if (!meter_requested || !meter_frame_start || !meter_ready())
 		return;
+	if (meter_pending >= long(meter_slots))
+	{
+		restart_meter();
+		return;
+	}
 
-	const u64 value = ++meter_value;
+	const u64 value = meter_value + 1;
 	const u32 slot = u32((value - 1) % meter_slots);
-	meter_start[slot] = start;
-	meter_mode[slot] = applied_mode;
-	meter_generation[slot] = generation;
-	meter_context->Signal(meter_fence, value);
-	meter_fence->SetEventOnCompletion(value, meter_events[slot]);
-	meter_context->Flush();
+	ResetEvent(meter_events[slot]);
+	if (FAILED(meter_fence->SetEventOnCompletion(value, meter_events[slot])) ||
+		FAILED(meter_context->Signal(meter_fence, value)))
+	{
+		meter_failed = true;
+		return;
+	}
+	meter_value = value;
+	meter_fence->AddRef();
+	meter_frames[slot] = {meter_fence, meter_frame_start, applied_mode, generation, activation, meter_gpu_pending, current_view()};
 	++meter_pending;
 	ReleaseSemaphore(meter_work, 1, nullptr);
+}
+
+void meter_frame_begin()
+{
+	if (!meter_active || meter_frame_start || meter_failed)
+		return;
+	meter_gpu_pending = -1;
+	if (meter_fence && meter_value > meter_first_value)
+	{
+		const u64 completed = meter_fence->GetCompletedValue();
+		if (completed >= meter_first_value && completed <= meter_value)
+			meter_gpu_pending = int(meter_value - completed);
+	}
+	meter_frame_start = CPU::QPC();
 }
 
 void send_marker(NV_LATENCY_MARKER_TYPE type)
@@ -195,9 +282,11 @@ void apply_settings(int fps_limit)
 	applied_device = HW.pDevice;
 	applied_mode = mode;
 	applied_interval_us = interval_us;
+	++activation;
+	meter_frame_start = 0;
 	frame_open = false;
 	render_open = false;
-	low_latency::reset_pacing();
+	reset_wait();
 
 	// Off and never started: neither DXGI nor NVAPI is touched.
 	if (mode == mode_off && !queue_lowered && !reflex_active)
@@ -259,13 +348,11 @@ using frame_limit = IRenderDeviceRender::latency_frame_limit;
 
 void reset_pacing()
 {
-	wait_us = 0.0;
-	last_limited_start = 0;
-	if (applied_mode == mode_on)
-	{
-		frame_open = false;
-		meter_frame_start = 0;
-	}
+	reset_wait();
+	if (meter_active || meter_requested)
+		restart_meter();
+	meter_active = false;
+	meter_requested = false;
 }
 
 frame_limit frame_begin(int fps_limit)
@@ -276,8 +363,8 @@ frame_limit frame_begin(int fps_limit)
 	{
 		generation_limit = fps_limit;
 		generation_vsync = vsync;
-		++generation;
-		reset_pacing();
+		restart_meter();
+		reset_wait();
 	}
 
 	const bool engine_limit = applied_mode == mode_on && fps_limit > 0;
@@ -291,7 +378,6 @@ frame_limit frame_begin(int fps_limit)
 			NvAPI_D3D_Sleep(HW.pDevice);
 			++frame_id;
 			send_marker(SIMULATION_START);
-			wait_ticks += CPU::QPC() - wait_start;
 		}
 		else
 		{
@@ -306,19 +392,14 @@ frame_limit frame_begin(int fps_limit)
 			const u64 now = CPU::QPC();
 			if (engine_limit)
 				last_limited_start = now;
-			// The panel uses this time to distinguish GPU back-pressure from the FPS cap.
-			if (gpu_deadline > cap_deadline)
-				wait_ticks += now - cap_deadline;
 		}
-		++wait_frames;
 		if (start_present_frame)
 		{
 			frame_open = true;
 			render_open = false;
 		}
 	}
-	if (meter_active && !meter_frame_start)
-		meter_frame_start = CPU::QPC();
+	meter_frame_begin();
 	if (engine_limit)
 		return frame_limit::before_input;
 	return reflex_active ? frame_limit::driver : frame_limit::late;
@@ -336,8 +417,9 @@ void render_begin()
 
 void present_begin()
 {
-	if (applied_mode == mode_on && (Device.dwPrecacheFrame || !g_loading_events.empty()))
+	if ((meter_active || meter_requested || applied_mode == mode_on) && (Device.dwPrecacheFrame || !g_loading_events.empty()))
 		reset_pacing();
+	meter_present_begin();
 	if (!frame_open)
 		return;
 	if (reflex_active)
@@ -352,7 +434,11 @@ void present_end(bool presented)
 {
 	const bool tune_wait = frame_open && !reflex_active && !psDeviceFlags.test(rsVSync);
 	const u64 blocked_ticks = tune_wait && presented ? CPU::QPC() - present_start : 0;
-	meter_present_done();
+	if (meter_active != meter_requested || (meter_active && !presented))
+		restart_meter();
+	meter_frame_start = 0;
+	meter_active = presented && meter_requested;
+	meter_requested = false;
 	if (!frame_open)
 		return;
 	if (reflex_active)
@@ -373,36 +459,43 @@ void present_end(bool presented)
 void device_destroyed()
 {
 	reset_pacing();
+	applied_device = nullptr;
+	queue_lowered = false;
+	reflex_active = false;
+	frame_open = false;
+	render_open = false;
 	_RELEASE(meter_context);
 	_RELEASE(meter_fence);
 	meter_failed = false;
-	meter_active = false;
-	meter_requested = false;
-	meter_frame_start = 0;
 }
 
 void report(IRenderDeviceRender::latency_report& out, bool measure)
 {
-	static_assert(mode_count == sizeof(out.ms) / sizeof(out.ms[0]), "one number per mode");
+	static_assert(mode_count == sizeof(out.modes) / sizeof(out.modes[0]), "one sample per mode");
 	if (measure)
 		meter_requested = true;
 	out.mode = ps_r__low_latency;
 	out.reflex_missing = out.mode == applied_mode && (out.mode == mode_reflex || out.mode == mode_reflex_boost) &&
 		!reflex_active;
 	out.cannot_measure = meter_failed;
+	if (!measure || meter_failed)
+		return;
+	if (out.mode == applied_mode)
+		out.gpu_pending = meter_gpu_pending;
+	std::lock_guard<std::mutex> lock(meter_results_mutex);
+	const u64 now = CPU::QPC();
+	const auto view = current_view();
 	for (u32 mode = 0; mode < mode_count; ++mode)
 	{
-		out.ms[mode] = mode_ms[mode];
-		out.fps[mode] = mode_fps[mode];
+		const auto& result = meter_results[mode];
+		if (!result.updated || result.generation != generation)
+			continue;
+		auto& sample = out.modes[mode];
+		sample = result.sample;
+		sample.age_seconds = u32((now - result.updated) / CPU::qpc_freq);
+		sample.same_view = sample.same_view && result.view.matches(view);
+		if (mode == out.mode)
+			out.current_sample = mode == applied_mode && result.activation == activation && sample.age_seconds < 2;
 	}
-	const u64 now = CPU::QPC();
-	if (now - wait_window >= CPU::qpc_freq)
-	{
-		wait_ms_shown = wait_frames ? float(double(wait_ticks) * 1000.0 / double(CPU::qpc_freq) / wait_frames) : 0.f;
-		wait_ticks = 0;
-		wait_frames = 0;
-		wait_window = now;
-	}
-	out.wait_ms = wait_ms_shown;
 }
 }

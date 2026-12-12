@@ -60,6 +60,16 @@ IC const CALifeObjectRegistry::OBJECT_REGISTRY& CALifeObjectRegistry::objects() 
 	return (m_objects);
 }
 
+IC CSE_ALifeDynamicObject* CALifeObjectRegistry::next_script_object(u32& id, u32 end) const
+{
+	for (; id < end; ++id)
+	{
+		if (CSE_ALifeDynamicObject* object = m_object_by_id[id])
+			return object;
+	}
+	return nullptr;
+}
+
 IC CALifeObjectRegistry::OBJECT_REGISTRY& CALifeObjectRegistry::objects()
 {
 	return (m_objects);

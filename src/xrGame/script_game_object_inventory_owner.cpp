@@ -1657,7 +1657,11 @@ CScriptGameObject* CScriptGameObject::item_in_slot(u32 slot_id) const
 		return (0);
 	}
 
-	CInventoryItem* result = slot_id != NO_ACTIVE_SLOT ? inventory_owner->inventory().ItemFromSlot((u16)slot_id) : (0);
+	const CInventory& inventory = inventory_owner->inventory();
+	if (slot_id > inventory.LastSlot())
+		return nullptr;
+
+	CInventoryItem* result = inventory.ItemFromSlot(static_cast<u16>(slot_id));
 	return (result ? result->object().lua_game_object() : 0);
 }
 
@@ -1704,7 +1708,14 @@ void CScriptGameObject::activate_slot(u32 slot_id)
 		                                "CInventoryOwner : cannot access class member activate_slot!");
 		return;
 	}
-	inventory_owner->inventory().Activate((u16)slot_id);
+	CInventory& inventory = inventory_owner->inventory();
+	if (slot_id > inventory.LastSlot())
+	{
+		Msg("! [inventory] activate_slot ignored unavailable slot %u (last slot %u)", slot_id, static_cast<unsigned>(inventory.LastSlot()));
+		return;
+	}
+
+	inventory.Activate(static_cast<u16>(slot_id));
 }
 
 void CScriptGameObject::enable_movement(bool enable)

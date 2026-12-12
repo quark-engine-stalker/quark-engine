@@ -9,6 +9,7 @@
 #pragma once
 
 #include "script_storage.h"
+#include <array>
 #include "script_export_space.h"
 #include "script_space_forward.h"
 #include "associative_vector.h"
@@ -93,8 +94,9 @@ private:
 	// Globals without a script file: auto_load is hit by every read of an undefined
 	// global, and scripts probe many different optional names.
 	xr_unordered_set<shared_str> m_missing_scripts;
+	std::array<shared_str, 8> m_recent_missing;
 
-	bool no_file_exists(LPCSTR file_name);
+	void clear_missing_scripts();
 	void add_no_file(LPCSTR file_name);
 	void register_cached_functor(ICachedScriptFunctor* functor);
 	void unregister_cached_functor(ICachedScriptFunctor* functor);
@@ -124,6 +126,7 @@ public:
 	IC void add_script_process(const EScriptProcessors& process_id, CScriptProcess* script_process);
 	void remove_script_process(const EScriptProcessors& process_id);
 	void setup_auto_load();
+	bool no_file_exists(LPCSTR file_name);
 	void process_file_if_exists(LPCSTR file_name, bool warn_if_not_exist);
 	void process_file(LPCSTR file_name);
 	void process_file(LPCSTR file_name, bool reload_modules);

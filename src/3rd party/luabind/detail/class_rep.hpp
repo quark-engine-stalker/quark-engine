@@ -49,6 +49,7 @@ namespace luabind { namespace detail
 	int construct_lua_class_callback(lua_State* L);
 
 	struct class_registration;
+	LUABIND_API void set_member_lookup_enabled(bool (*enabled)());
 	
 	// this is class-specific information, poor man's vtable
 	// this is allocated statically (removed by the compiler)
@@ -438,7 +439,10 @@ namespace luabind { namespace detail
 		// only have a getter function
 #pragma warning(push)
 #pragma warning(disable:4251)
+		int get_member(lua_State* L, const object_rep* obj, const char* key);
 		map_class<const char*, callback, ltstr> m_getters;
+		// Nodes belong to this class and stay stable when bases add properties.
+		const property_map::value_type* m_recent_getters[4]{};
 		map_class<const char*, callback, ltstr> m_setters;
 
 		vector_class<operator_callback> m_operators[number_of_operators]; // the operators in lua

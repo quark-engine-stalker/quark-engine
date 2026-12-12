@@ -73,6 +73,20 @@ void CStateBurerAttackTele<Object>::execute()
 
 	case ACTION_TELE_FIRE:
 		{
+			if (!object->EnemyMan.get_enemy())
+			{
+				m_action = ACTION_COMPLETED;
+				break;
+			}
+
+			if (!selected_object || !object->CTelekinesis::is_active_object(selected_object) ||
+				selected_object->getDestroy())
+			{
+				selected_object = nullptr;
+				m_action = IsActiveObjects() ? ACTION_TELE_CONTINUE : ACTION_COMPLETED;
+				break;
+			}
+
 			object->anim().set_override_animation(eAnimTeleFire, 0);
 			ExecuteTeleFire();
 			float const time = object->anim().get_animation_length(eAnimTeleFire, 0);

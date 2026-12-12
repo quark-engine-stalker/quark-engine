@@ -692,16 +692,8 @@ _G.alife_clone_weapon = function(se_obj, section, parent_id)
 end
 
 -- Patch _G functions to recognize new weapon classes
--- QUARK: clsid is read once and handed to the base check, the class table is built once
-local ssrs_classes
 local function is_ssrs(c)
-	if not (ssrs_classes) then
-		ssrs_classes = {
-			[clsid.wpn_ssrs] 				= true,
-			[clsid.wpn_ssrs_s] 				= true,
-		}
-	end
-	return c and ssrs_classes[c] or false
+	return c ~= nil and (c == clsid.wpn_ssrs or c == clsid.wpn_ssrs_s)
 end
 
 IsWeapon = _G.IsWeapon

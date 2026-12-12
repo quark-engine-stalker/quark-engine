@@ -452,8 +452,26 @@ void CAI_Stalker::OnItemTake(CInventoryItem* inventory_item)
 	m_sell_info_actuality = false;
 }
 
+void CAI_Stalker::forget_best_item(const CInventoryItem* item)
+{
+	auto forget = [&](auto& cached)
+	{
+		if (cached == item)
+		{
+			cached = nullptr;
+			m_item_actuality = false;
+		}
+	};
+	forget(m_best_item_to_kill);
+	forget(m_best_ammo);
+	forget(m_best_found_item_to_kill);
+	forget(m_best_found_ammo);
+}
+
 void CAI_Stalker::OnItemDrop(CInventoryItem* inventory_item, bool just_before_destroy)
 {
+	// The inventory already removed the item when the inherited Lua callback runs.
+	forget_best_item(inventory_item);
 	CObjectHandler::OnItemDrop(inventory_item, just_before_destroy);
 
 	m_item_actuality = false;
@@ -489,10 +507,10 @@ void CAI_Stalker::update_best_item_info_impl()
 {
 	if (const auto* funct = update_best_weapon_callback())
 	{
-		CGameObject* cur_itm = smart_cast<CGameObject*>(m_best_item_to_kill);
-		CScriptGameObject* GO = (*funct)(this->lua_game_object(), cur_itm ? cur_itm->lua_game_object() : NULL);
-		CInventoryItem* bw = GO ? smart_cast<CInventoryItem*>(&GO->object()) : NULL;
-		if (bw)
+		CGameObject* current = m_best_item_to_kill ? &m_best_item_to_kill->object() : nullptr;
+		CScriptGameObject* chosen = (*funct)(lua_game_object(), current && !current->getDestroy() ? current->lua_game_object() : nullptr);
+		CInventoryItem* bw = chosen && chosen->is_valid() ? smart_cast<CInventoryItem*>(&chosen->object()) : nullptr;
+		if (bw && bw->m_pInventory == &inventory() && !bw->object().getDestroy())
 		{
 			m_item_actuality = true;
 			m_best_item_to_kill = bw;
@@ -541,7 +559,7 @@ void CAI_Stalker::update_best_item_info_impl()
 		TIItemContainer::iterator E = inventory().m_all.end();
 		for (; I != E; ++I)
 		{
-			if ((*I)->can_kill())
+			if (!(*I)->object().getDestroy() && (*I)->can_kill())
 			{
 				ai().ef_storage().non_alife().member_item() = &(*I)->object();
 				float value;

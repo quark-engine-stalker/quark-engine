@@ -245,8 +245,8 @@ CEnvironment::~CEnvironment()
 void CEnvironment::Invalidate()
 {
 	bWFX = false;
-	Current[0] = 0;
-	Current[1] = 0;
+	Current[0] = Current[1] = nullptr;
+	WFX_end_desc[0] = WFX_end_desc[1] = nullptr;
 	if (eff_Rain)eff_Rain->InvalidateState();
 	if (eff_LensFlare) eff_LensFlare->Invalidate();
 }
@@ -423,6 +423,9 @@ bool CEnvironment::StartWeatherFXFromTime(shared_str name, float time)
 
 void CEnvironment::StopWFX()
 {
+	if (!bWFX)
+		return;
+
 	VERIFY(CurrentCycleName.size());
 	bWFX = false;
 	SetWeather(CurrentCycleName, false);

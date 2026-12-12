@@ -150,6 +150,7 @@ public:
 	BOOL GetHUDmode();
 	void PlayBlendAnm(LPCSTR name, float speed = 1.f, float power = 1.f, bool stop_old = true);
 	IC bool IsPending() const { return !!m_huditem_flags.test(fl_pending); }
+	IC void SetPending(bool H) { m_huditem_flags.set(fl_pending, H); }
 
 	virtual void DeleteHudItemData();
 
@@ -237,7 +238,6 @@ public:
 	virtual bool CheckCompatibility(CHudItem*) { return true; }
 protected:
 
-	IC void SetPending(bool H) { m_huditem_flags.set(fl_pending, H); }
 	shared_str hud_sect;
 
 	//êàäðû ìîìåíòà ïåðåñ÷åòà XFORM è FirePos

@@ -3234,6 +3234,9 @@
     <ClInclude Include="alife_object_registry.h">
       <Filter>AI\ALife\simulator_base\registries\object_registry</Filter>
     </ClInclude>
+    <ClInclude Include="quark_lua_optimizer.h">
+      <Filter>AI\ALife</Filter>
+    </ClInclude>
     <ClInclude Include="alife_object_registry_inline.h">
       <Filter>AI\ALife\simulator_base\registries\object_registry</Filter>
     </ClInclude>
@@ -4963,6 +4966,18 @@
       <Filter>AI\ANavigation\Pathfinding\PathManagers\path_manager_solver</Filter>
     </ClInclude>
     <ClInclude Include="patrol_path.h">
+      <Filter>AI\ANavigation\PatrolPaths\PatrolPath</Filter>
+    </ClInclude>
+    <ClInclude Include="game_graph_builder.h">
+      <Filter>AI\ANavigation\PatrolPaths\PatrolPath</Filter>
+    </ClInclude>
+    <ClInclude Include="spawn_overlays.h">
+      <Filter>AI\ANavigation\PatrolPaths\PatrolPath</Filter>
+    </ClInclude>
+    <ClInclude Include="spawn_packs.h">
+      <Filter>AI\ANavigation\PatrolPaths\PatrolPath</Filter>
+    </ClInclude>
+    <ClInclude Include="spawn_templates.h">
       <Filter>AI\ANavigation\PatrolPaths\PatrolPath</Filter>
     </ClInclude>
     <ClInclude Include="patrol_path_inline.h">
@@ -6804,6 +6819,9 @@
     <ClInclude Include="ui\UIStatic.h">
       <Filter>UI\UIWindows\Static</Filter>
     </ClInclude>
+    <ClInclude Include="UI3dStatic.h">
+      <Filter>UI\UIWindows\Static</Filter>
+    </ClInclude>
     <ClInclude Include="UIStaticItem.h">
       <Filter>UI\UIWindows\Static</Filter>
     </ClInclude>
@@ -7683,6 +7701,9 @@
     <ClCompile Include="alife_simulator_script.cpp">
       <Filter>AI\ALife</Filter>
     </ClCompile>
+    <ClCompile Include="quark_lua_optimizer.cpp">
+      <Filter>AI\ALife</Filter>
+    </ClCompile>
     <ClCompile Include="..\xrServerEntities\alife_space.cpp">
       <Filter>AI\ALife</Filter>
     </ClCompile>
@@ -8560,6 +8581,18 @@
       <Filter>AI\ANavigation\LevelGraph</Filter>
     </ClCompile>
     <ClCompile Include="patrol_path.cpp">
+      <Filter>AI\ANavigation\PatrolPaths\PatrolPath</Filter>
+    </ClCompile>
+    <ClCompile Include="game_graph_builder.cpp">
+      <Filter>AI\ANavigation\PatrolPaths\PatrolPath</Filter>
+    </ClCompile>
+    <ClCompile Include="spawn_overlays.cpp">
+      <Filter>AI\ANavigation\PatrolPaths\PatrolPath</Filter>
+    </ClCompile>
+    <ClCompile Include="spawn_packs.cpp">
+      <Filter>AI\ANavigation\PatrolPaths\PatrolPath</Filter>
+    </ClCompile>
+    <ClCompile Include="spawn_templates.cpp">
       <Filter>AI\ANavigation\PatrolPaths\PatrolPath</Filter>
     </ClCompile>
     <ClCompile Include="patrol_path_storage.cpp">
@@ -10462,6 +10495,9 @@
       <Filter>UI\UIWindows\Static</Filter>
     </ClCompile>
     <ClCompile Include="ui\UIStatic.cpp">
+      <Filter>UI\UIWindows\Static</Filter>
+    </ClCompile>
+    <ClCompile Include="UI3dStatic.cpp">
       <Filter>UI\UIWindows\Static</Filter>
     </ClCompile>
     <ClCompile Include="ui\UIStatic_script.cpp">

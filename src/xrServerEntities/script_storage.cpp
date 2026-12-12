@@ -19,6 +19,7 @@
 #include <set>
 #include <regex>
 #include <cstring>
+#include "../xrGame/quark_lua_optimizer.h"
 
 #if !defined(DEBUG) && defined(USE_LUAJIT_ONE)
 #	include "opt.lua.h"
@@ -1114,10 +1115,20 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 	// and the final rewritten script.
 	auto scriptContents = static_cast<LPCSTR>(l_tpFileReader->pointer());
 	auto scriptLength = (size_t)l_tpFileReader->length();
-	bool unlocalPerformed = false;
-	std::string unlocalizerResult;
 	std::string loweredNameSpaceName = caNameSpaceName;
 	toLowerCase(loweredNameSpaceName);
+	// Verify the original file before unlocalizers change declarations or line endings.
+	// The rewrites keep line numbers and leave top-level declarations intact.
+	const std::string optimized = quark_lua::optimize_source(lua(), loweredNameSpaceName,
+		{scriptContents, scriptLength});
+	if (!optimized.empty())
+	{
+		scriptContents = optimized.data();
+		scriptLength = optimized.size();
+	}
+
+	bool unlocalPerformed = false;
+	std::string unlocalizerResult;
 
 	const auto unlocalizerIt = unlocalizers.find(loweredNameSpaceName);
 	if (unlocalizerIt != unlocalizers.end())
@@ -1197,19 +1208,16 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 			unlocalizerResult += line;
 		}
 
-		scriptContents = unlocalizerResult.c_str();
-		scriptLength = unlocalizerResult.size();
+		if (unlocalPerformed)
+		{
+			scriptContents = unlocalizerResult.data();
+			scriptLength = unlocalizerResult.size();
+		}
 	}
 
 	strconcat(sizeof(l_caLuaFileName), l_caLuaFileName, "@", caScriptName);
 
-	bool bufferLoaded = false;
-	if (unlocalPerformed) {
-		bufferLoaded = load_buffer(lua(), scriptContents, scriptLength, l_caLuaFileName, caNameSpaceName, true);
-	} else {
-		l_tpFileReader->rewind();
-		bufferLoaded = load_buffer(lua(), static_cast<LPCSTR>(l_tpFileReader->pointer()), (size_t)l_tpFileReader->length(), l_caLuaFileName, caNameSpaceName, true);
-	}
+	const bool bufferLoaded = load_buffer(lua(), scriptContents, scriptLength, l_caLuaFileName, caNameSpaceName, true);
 
 	if (!bufferLoaded)
 	{

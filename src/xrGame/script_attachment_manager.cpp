@@ -129,10 +129,29 @@ void script_attachment::spatial_move()
 	ISpatial::spatial_move();
 }
 
+float script_attachment::GetScaleVal() const
+{
+	const auto& scale = m_attachment_offset[2];
+	return scale.x == scale.y && scale.y == scale.z ? scale.x :
+		(scale.x + scale.y + scale.z) / 3.f;
+}
+
+void script_attachment::SetVisible(bool visible)
+{
+	if (visible == m_visible)
+		return;
+
+	Device.WaitSceneRendered();
+	m_visible = visible;
+	if (visible)
+		spatial.type |= STYPE_RENDERABLE;
+	else
+		spatial.type &= ~STYPE_RENDERABLE;
+}
+
 void script_attachment::renderable_Render()
 {
-
-	if (GetType() != eSA_World) return;
+	if (!m_visible || GetType() != eSA_World) return;
 
 	if (m_script_light)
 	{
@@ -171,6 +190,7 @@ void script_attachment::renderable_Render()
 
 void script_attachment::Render(IKinematics* model, Fmatrix* mat)
 {
+	if (!m_visible) return;
 
 	if (!model || (m_bone_callbacks[0] && m_bone_callbacks[0]->m_bone_id != BI_NONE))
 		renderable.xform = *mat;
@@ -301,8 +321,22 @@ void script_attachment::Update()
 	}
 }
 
+bool script_attachment::HasUI() const
+{
+	if (!m_visible) return false;
+	if (m_script_ui && m_script_ui_owner && m_script_ui_owner->is_valid())
+		return true;
+
+	for (const auto& pair : m_children)
+		if (pair.second->HasUI())
+			return true;
+
+	return false;
+}
+
 void script_attachment::RenderUI()
 {
+	if (!m_visible) return;
 	if (m_script_ui && m_script_ui_owner && m_script_ui_owner->is_valid())
 	{
 		IUIRender::ePointType bk;
@@ -570,6 +604,7 @@ Fmatrix& script_attachment::BoneTransform(IKinematics* model)
 
 u32 script_attachment::PlayMotion(LPCSTR name, bool mixin, float speed)
 {
+	Device.WaitSceneRendered();
 	IKinematicsAnimated* k = renderable.visual->dcast_PKinematicsAnimated();
 
 	if (!k)
@@ -601,7 +636,7 @@ u32 script_attachment::PlayMotion(LPCSTR name, bool mixin, float speed)
 
 	k->UpdateTracks();
 	m_kinematics->CalculateBones_Invalidate();
-	m_kinematics->CalculateBones(true);
+	m_kinematics->CalculateScriptAttachmentBones();
 
 	return length;
 }

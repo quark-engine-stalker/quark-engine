@@ -9,9 +9,16 @@
 #include "stdafx.h"
 #include "alife_object_registry.h"
 #include "ai_debug.h"
+#include <atomic>
 
 namespace
 {
+u64 next_scan_epoch()
+{
+	static std::atomic<u64> epoch{0};
+	return epoch.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
 bool read_saved_packet(IReader& file_stream, NET_Packet& packet, LPCSTR packet_name)
 {
 	if (file_stream.elapsed() < int(sizeof(u16)))
@@ -35,6 +42,7 @@ bool read_saved_packet(IReader& file_stream, NET_Packet& packet, LPCSTR packet_n
 }
 
 CALifeObjectRegistry::CALifeObjectRegistry(LPCSTR section)
+	: m_scan_epoch(next_scan_epoch())
 {
 }
 
@@ -215,6 +223,7 @@ bool CALifeObjectRegistry::load(IReader& file_stream)
 
 	m_objects.clear();
 	m_object_by_id.fill(nullptr);
+	m_scan_epoch = next_scan_epoch();
 
 	u32 count = file_stream.r_u32();
 	constexpr u32 minimum_serialized_object_size = 2u * sizeof(u16) + 2u * sizeof(u16);

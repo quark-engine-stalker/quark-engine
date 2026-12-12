@@ -28,6 +28,10 @@ u32 gpu_arch = 0; // NV_GPU_ARCHITECTURE_ID of the first NVIDIA GPU, 0 unknown
 // AMD FSR 3.1 (sdk/FSR3: the DX11 backend of OGSR), created with the targets
 FfxFsr3UpscalerContext* fsr = nullptr;
 xr_vector<u64> fsr_scratch; // aligned and zeroed, as the backend wants
+FfxUnregisterResourcesFunc fsr_unregister = nullptr;
+FfxExecuteGpuJobsFunc fsr_execute = nullptr;
+FfxErrorCode fsr_job_result = FFX_OK;
+bool generating_mask = false;
 ID3D11Texture2D* fsr_shared[3] = {}; // dilated depth, dilated motion vectors, previous nearest depth
 ID3D11SamplerState* fsr_samplers[2] = {}; // point and linear clamp: the backend does not create them
 
@@ -321,6 +325,8 @@ void fsr_release()
 		catch (...) {}
 		xr_delete(fsr);
 	}
+	fsr_unregister = nullptr;
+	fsr_execute = nullptr;
 	fsr_scratch.clear();
 	for (ID3D11Texture2D*& texture : fsr_shared)
 		_RELEASE(texture);
@@ -343,6 +349,22 @@ bool fsr_create(u32 w, u32 h)
 			Msg("! [FSR] backend interface: 0x%08X", u32(result));
 			return false;
 		}
+		// DX11 caches views by slot. Rewinding after the mask would evict its
+		// three views at dispatch, then recreate them all on the next frame.
+		// Both passes share one context and finish before the frame's rewind.
+		fsr_unregister = description.backendInterface.fpUnregisterResources;
+		description.backendInterface.fpUnregisterResources = [](FfxInterface* backend, FfxCommandList list, FfxUInt32 id) -> FfxErrorCode
+		{
+			return generating_mask ? FFX_OK : fsr_unregister(backend, list, id);
+		};
+		// Both SDK entry points discard the execution result. A failed DX11
+		// queue can still contain jobs, so never submit another pass to it.
+		fsr_execute = description.backendInterface.fpExecuteGpuJobs;
+		description.backendInterface.fpExecuteGpuJobs = [](FfxInterface* backend, FfxCommandList list)
+		{
+			fsr_job_result = fsr_execute(backend, list);
+			return fsr_job_result;
+		};
 		description.maxRenderSize = {w, h};
 		description.maxUpscaleSize = {Device.dwWidth, Device.dwHeight};
 		if (RImplementation.o.dx11_hdr10)
@@ -446,12 +468,23 @@ bool fsr_dispatch(CRenderTarget& T, CRT& color, CRT& output, bool reset)
 		mask.flags = FFX_FSR3UPSCALER_AUTOREACTIVEFLAGS_APPLY_THRESHOLD | FFX_FSR3UPSCALER_AUTOREACTIVEFLAGS_USE_COMPONENTS_MAX;
 		if (RImplementation.o.dx11_hdr10)
 			mask.flags |= FFX_FSR3UPSCALER_AUTOREACTIVEFLAGS_APPLY_TONEMAP;
+		fsr_job_result = FFX_OK;
+		generating_mask = true;
 		result = ffxFsr3UpscalerContextGenerateReactiveMask(fsr, &mask);
-		if (result == FFX_OK)
+		generating_mask = false;
+		if (result == FFX_OK && fsr_job_result == FFX_OK)
 		{
 			d.reactive = resource(fsr_reactive->pSurface, L"FSR reactive mask", false);
 			result = ffxFsr3UpscalerContextDispatch(fsr, &d);
 		}
+		if (result == FFX_OK)
+			result = fsr_job_result;
+	}
+	catch (HRESULT hr)
+	{
+		Msg("! [FSR] %s failed: HRESULT 0x%08X, device reason 0x%08X",
+			generating_mask ? "reactive mask" : "dispatch", u32(hr), u32(HW.pDevice->GetDeviceRemovedReason()));
+		result = FFX_ERROR_BACKEND_API_ERROR;
 	}
 	catch (...)
 	{
@@ -460,6 +493,7 @@ bool fsr_dispatch(CRenderTarget& T, CRT& color, CRT& output, bool reset)
 	// The backend unbinds its views after each job, unless an exception interrupted it.
 	if (result != FFX_OK)
 	{
+		generating_mask = false;
 		ID3D11UnorderedAccessView* const no_uav[D3D11_1_UAV_SLOT_COUNT] = {};
 		ID3D11ShaderResourceView* const no_srv[D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT] = {};
 		HW.pContext->CSSetUnorderedAccessViews(0, _countof(no_uav), no_uav, nullptr);

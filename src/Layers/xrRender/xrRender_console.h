@@ -213,6 +213,7 @@ extern ECORE_API int ps_r2_qsync;
 extern ECORE_API Fvector4 ps_r2_mask_control; // r2-only
 extern ECORE_API Fvector ps_r2_drops_control; // r2-only
 extern ECORE_API int ps_r2_nightvision;
+extern ECORE_API int interpolation_based_scope_zoom;
 extern ECORE_API int scope_fake_enabled; //crookr
 extern ECORE_API int scope_3D_fake_enabled; // Redotix99: for 3D Shader Based Scopes
 extern ECORE_API int ps_r2_heatvision;			//--DSR-- HeatVision
@@ -297,6 +298,11 @@ extern ECORE_API float ps_r4_hdr10_sun_dusk_end;   // r4-only
 extern ECORE_API float ps_r2_img_exposure; // r2-only
 extern ECORE_API float ps_r2_img_gamma; // r2-only
 extern ECORE_API float ps_r2_img_saturation; // r2-only
+extern int ps_r4_atlas;
+extern int ps_r4_atlas_width;
+extern int ps_r4_atlas_height;
+extern u32 ps_r4_atlas_msaa;
+extern float ps_r4_atlas_resolution;
 extern ECORE_API Fvector ps_r2_img_cg; // r2-only
 
 ////

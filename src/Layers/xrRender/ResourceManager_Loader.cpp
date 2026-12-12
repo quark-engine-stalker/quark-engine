@@ -196,7 +196,8 @@ static u64 warm_cache_bytes()
 
 void CResourceManager::PrefetchTexture(LPCSTR name)
 {
-	if (!name || !name[0] || !m_allow_speculative_texture_upload.load(std::memory_order_acquire))
+	if (!name || !name[0] || !m_allow_speculative_texture_upload.load(std::memory_order_acquire) ||
+		RImplementation.system_memory_pressure())
 		return;
 	string_path normalized;
 	xr_strcpy(normalized, name);
@@ -223,7 +224,7 @@ void CResourceManager::PrefetchTexture(LPCSTR name)
 
 void CResourceManager::PinTexture(LPCSTR name)
 {
-	if (!name || !name[0])
+	if (!name || !name[0] || RImplementation.system_memory_pressure())
 		return;
 
 	string_path normalized;

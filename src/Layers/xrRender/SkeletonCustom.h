@@ -191,7 +191,7 @@ protected:
 	// traversal in this helper to avoid re-entering the same critical section
 	// for every bone of an already locked skeleton.
 	void Bone_CalculateImpl(CBoneData* bd, Fmatrix* parent);
-	void CalculateBonesInternal(BOOL bForceExact, bool on_worker = false);
+	void CalculateBonesInternal(BOOL bForceExact, bool on_worker = false, bool script_attachment = false);
 	void Visibility_Invalidate() { Update_Visibility = TRUE; };
 	void Visibility_Update();
 
@@ -322,6 +322,7 @@ public:
 	virtual bool CanQueueBonesOnWorker() const;
 	virtual void PrepareBonesOnMain();
 	virtual bool FinishBonesOnMain();
+	void CalculateScriptAttachmentBones() override;
 	void CalculateBones_Invalidate();
 	bool CopyBonesFrom(IKinematics* from);
 

@@ -55,6 +55,8 @@ namespace luabind {
 * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ******************************************************************************/
     
+    extern "C" LUA_API int luaJIT_getrawtablevalue(lua_State*, const char*, const void*, int);
+
     namespace {
 
         enum
@@ -210,6 +212,11 @@ namespace luabind {
         detail::invalidate_lua_vm(L);
     }
 
+    int weak_ref::id_for_table(const void* identity) const
+    {
+        return !empty() && m_impl->registry_identity == identity ? m_impl->ref : LUA_NOREF;
+    }
+
     int weak_ref::id() const
     {
 		assert(m_impl && m_impl->state);
@@ -229,6 +236,9 @@ namespace luabind {
             lua_pushnil(L);
             return;
         }
+
+        if (luaJIT_getrawtablevalue(L, "__luabind_weak_refs", m_impl->registry_identity, m_impl->ref))
+            return;
 
         get_weak_table(L);
 		if (lua_topointer(L, -1) != m_impl->registry_identity)

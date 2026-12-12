@@ -19,11 +19,12 @@
 #include "alife_registry_container.h"
 #include "xrServer.h"
 #include "level.h"
+#include "quark_lua_optimizer.h"
+#include "../xrCore/quark_feature_settings.h"
 
 #include <luabind/iterator_policy.hpp>
 #include <luabind/iterator_pair_policy.hpp>
 #include <luabind/detail/convert_to_lua.hpp>
-#include <luabind/detail/class_registry.hpp>
 #include <luabind/detail/pcall.hpp>
 
 using namespace luabind;
@@ -42,8 +43,6 @@ CALifeSimulator* alife()
 
 namespace
 {
-constexpr LPCSTR kQuarkAlifeObjectFallbackRegistryKey = "QUARK_ENGINE.alife_object_fallback";
-
 int script_alife_lua(lua_State* L)
 {
 	CALifeSimulator* const simulator = alife();
@@ -64,64 +63,6 @@ int script_alife_lua(lua_State* L)
 	return 1;
 }
 
-int script_alife_object_fast_lua(lua_State* L)
-{
-	if (lua_gettop(L) >= 1 && lua_type(L, 1) == LUA_TNUMBER)
-	{
-		const lua_Number number = lua_tonumber(L, 1);
-		const lua_Integer integer = lua_tointeger(L, 1);
-
-		if (number == static_cast<lua_Number>(integer) && integer >= 0 && integer < 0xffff)
-		{
-			const CALifeSimulator* const simulator = ai().get_alife();
-			if (!simulator)
-				goto fallback;
-
-			CSE_ALifeDynamicObject* const object =
-				simulator->objects().object(static_cast<ALife::_OBJECT_ID>(integer), true);
-			luabind::detail::convert_to_lua(L, object);
-			return 1;
-		}
-	}
-
- fallback:
-	const int argument_count = lua_gettop(L);
-	lua_getfield(L, LUA_REGISTRYINDEX, kQuarkAlifeObjectFallbackRegistryKey);
-	if (!lua_isfunction(L, -1))
-	{
-		lua_pop(L, 1);
-		return 0;
-	}
-
-	lua_insert(L, 1);
-	lua_call(L, argument_count, LUA_MULTRET);
-	return lua_gettop(L);
-}
-
-// sim:object(id): GAMMA scripts call it for every id from 1 to 65534 (task targets,
-// news). Same result as the (id) overload without luabind overload matching; any
-// other call goes to the luabind overloads kept in upvalue 1.
-int script_alife_object_method_lua(lua_State* L)
-{
-	const CALifeSimulator* const simulator = ai().get_alife();
-	const luabind::detail::object_rep* const self = luabind::detail::is_class_object(L, 1);
-	if (lua_gettop(L) == 2 && simulator && self && self->ptr() == simulator && lua_type(L, 2) == LUA_TNUMBER)
-	{
-		const lua_Number number = lua_tonumber(L, 2);
-		const lua_Integer integer = lua_tointeger(L, 2);
-		if (number == static_cast<lua_Number>(integer) && integer >= 0 && integer < 0xffff)
-		{
-			luabind::detail::convert_to_lua(L,
-				simulator->objects().object(static_cast<ALife::_OBJECT_ID>(integer), true));
-			return 1;
-		}
-	}
-
-	lua_pushvalue(L, lua_upvalueindex(1));
-	lua_insert(L, 1);
-	lua_call(L, lua_gettop(L) - 1, LUA_MULTRET);
-	return lua_gettop(L);
-}
 }
 
 CSE_ALifeDynamicObject* alife_object(const CALifeSimulator* self, ALife::_OBJECT_ID object_id)
@@ -600,6 +541,22 @@ bool call_alife_iterator_functor(const luabind::functor<bool>& functor, CSE_ALif
 void CALifeSimulator__iterate_objects(const CALifeSimulator* self, const luabind::functor<bool>& functor)
 {
 	const CALifeObjectRegistry& objects = self->objects();
+	if (quark_features::lua_optimizer.load(std::memory_order_relaxed) &&
+		quark_features::lua_optimizer_allowed() && self == ai().get_alife())
+	{
+		// Resume at the next ID after invoking Lua; it may erase the current
+		// object, erase a later one, insert new objects, or reopen a save.
+		const u64 epoch = objects.scan_epoch();
+		u32 id = 0;
+		while (auto* object = objects.next_script_object(id, 65536))
+		{
+			if (call_alife_iterator_functor(functor, object) || self != ai().get_alife() ||
+				objects.scan_epoch() != epoch)
+				break;
+			++id;
+		}
+		return;
+	}
 	for (const auto& se_obj : objects.objects()) {
 		if (call_alife_iterator_functor(functor, se_obj.second)) break;
 	}
@@ -838,21 +795,8 @@ void CALifeSimulator::script_register(lua_State* L)
 	lua_pushnil(L);
 	lua_pushcclosure(L, &script_alife_lua, 2);
 	lua_setglobal(L, "alife");
+	quark_lua::register_alife(L);
 
-	// Installed over _G.alife_object only after _G.script has loaded. Invalid
-	// or non-canonical arguments fall back to the original Lua implementation.
-	lua_pushcfunction(L, &script_alife_object_fast_lua);
-	lua_setglobal(L, "__quark_alife_object_fast");
-
-	if (luabind::detail::class_rep* simulator_class =
-		luabind::detail::class_registry::get_registry(L)->find_class(LUABIND_TYPEID(CALifeSimulator)))
-	{
-		simulator_class->get_table(L);
-		lua_getfield(L, -1, "object");
-		lua_pushcclosure(L, &script_alife_object_method_lua, 1);
-		lua_setfield(L, -2, "object");
-		lua_pop(L, 1);
-	}
 
 	{
 		if (story_ids.empty())

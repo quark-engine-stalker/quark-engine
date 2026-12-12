@@ -24,6 +24,7 @@
 #include "lj_trace.h"
 #include "lj_vm.h"
 #include "lj_strscan.h"
+#include "lj_ff.h"
 
 /* -- Common helper functions --------------------------------------------- */
 
@@ -776,6 +777,95 @@ LUA_API void lua_rawgeti(lua_State *L, int idx, int n)
     setnilV(L->top);
   }
   incr_top(L);
+}
+
+/* Resolve Luabind's two live member tables without intermediate stack
+** operations. A miss with a metatable requires the normal __index path.
+** Return 1 for a pushed value, 0 for a plain miss, -1 to fall back. */
+LUA_API int luaJIT_getboundmember(lua_State *L, int key, int instance, int type)
+{
+  cTValue *field = index2adr(L, key);
+  GCtab *reg = tabV(registry(L));
+  int ref = instance < 0 ? type : instance;
+  if (!tvisstr(field) || type < 0)
+    return -1;
+  for (;;) {
+    cTValue *table = lj_tab_getint(reg, ref);
+    cTValue *value;
+    if (!table || !tvistab(table))
+      return -1;
+    value = lj_tab_getstr(tabV(table), strV(field));
+    if (value && !tvisnil(value)) {
+      copyTV(L, L->top, value);
+      incr_top(L);
+      return 1;
+    }
+    if (tabref(tabV(table)->metatable))
+      return -1;
+    if (ref == type)
+      return 0;
+    ref = type;
+  }
+}
+
+LUA_API int luaJIT_istypefunction(lua_State *L, int index)
+{
+  cTValue *fn = index2adr(L, index);
+  return tvisfunc(fn) && funcV(fn)->c.ffid == FF_type;
+}
+
+LUA_API int luaJIT_isstringdump(lua_State *L, int index)
+{
+  cTValue *fn = index2adr(L, index);
+  return tvisfunc(fn) && funcV(fn)->c.ffid == FF_string_dump;
+}
+
+LUA_API int luaJIT_isstringfind(lua_State *L, int index)
+{
+  cTValue *fn = index2adr(L, index);
+  return tvisfunc(fn) && funcV(fn)->c.ffid == FF_string_find;
+}
+
+/* Internal bridge for the engine's read-only wrapper inspection. */
+LUA_API int luaJIT_getrawtablevalue(lua_State *L, const char *name,
+                                   const void *identity, int ref)
+{
+  cTValue *table = lj_tab_getstr(tabV(registry(L)), lj_str_newz(L, name));
+  cTValue *value;
+  if (!table || !tvistab(table) || tabV(table) != identity)
+    return 0;
+  value = lj_tab_getint(tabV(table), ref);
+  if (value) {
+    copyTV(L, L->top, value);
+  } else {
+    setnilV(L->top);
+  }
+  incr_top(L);
+  return 1;
+}
+
+LUA_API void *luaJIT_getcheckedref(lua_State *L, int table, int ref,
+                                   int metatable, size_t size)
+{
+  cTValue *refs = index2adr(L, table), *mt = index2adr(L, metatable);
+  cTValue *value;
+  if (ref < 0 || !tvistab(refs) || !tvistab(mt))
+    return NULL;
+  value = lj_tab_getint(tabV(refs), ref);
+  if (!value || !tvisudata(value))
+    return NULL;
+  return udataV(value)->len == size && tabref(udataV(value)->metatable) == tabV(mt)
+    ? uddata(udataV(value)) : NULL;
+}
+
+LUA_API int luaJIT_isplainreffieldabsent(lua_State *L, int ref, int key)
+{
+  cTValue *table = lj_tab_getint(tabV(registry(L)), ref), *field = index2adr(L, key);
+  cTValue *result;
+  if (!table || !tvistab(table) || !tvisstr(field) || tabref(tabV(table)->metatable))
+    return 0;
+  result = lj_tab_getstr(tabV(table), strV(field));
+  return !result || tvisnil(result);
 }
 
 LUA_API int lua_getmetatable(lua_State *L, int idx)

@@ -22,6 +22,7 @@
 #include "ui\UIProgressBar.h"
 #include "ui\UIHint.h"
 #include "ui\UIHelper.h"
+#include "UI3dStatic.h"
 
 using namespace luabind;
 
@@ -183,6 +184,14 @@ CUIEditBox* CScriptXmlInit::InitEditBox(LPCSTR path, CUIWindow* parent)
 CUIStatic* CScriptXmlInit::InitStatic(LPCSTR path, CUIWindow* parent)
 {
 	CUIStatic* pWnd = xr_new<CUIStatic>();
+	CUIXmlInit::InitStatic(m_xml, path, 0, pWnd);
+	_attach_child(pWnd, parent);
+	return pWnd;
+}
+
+CUI3dStatic* CScriptXmlInit::Init3dStatic(LPCSTR path, CUIWindow* parent)
+{
+	CUI3dStatic* pWnd = xr_new<CUI3dStatic>();
 	CUIXmlInit::InitStatic(m_xml, path, 0, pWnd);
 	_attach_child(pWnd, parent);
 	return pWnd;
@@ -385,6 +394,7 @@ void CScriptXmlInit::script_register(lua_State* L)
 		.def("InitFrameLine", &CScriptXmlInit::InitFrameLine)
 		.def("InitEditBox", &CScriptXmlInit::InitEditBox)
 		.def("InitStatic", &CScriptXmlInit::InitStatic)
+		.def("Init3dStatic", &CScriptXmlInit::Init3dStatic)
 		.def("InitTextWnd", &CScriptXmlInit::InitTextWnd)
 		.def("InitAnimStatic", &CScriptXmlInit::InitAnimStatic)
 		.def("InitSleepStatic", &CScriptXmlInit::InitSleepStatic)

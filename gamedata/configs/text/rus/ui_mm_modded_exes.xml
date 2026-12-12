@@ -1417,4 +1417,59 @@
 	<string id="ui_mm_modded_exes_sound_sound_distance_step_sound_distance_desc">
 		<text>Жёсткое условное ограничение дальности воспроизведения звуков шагов. Увеличьте значение, если не хотите, чтобы Луркеры или химеры кусали вас прямо на границе слышимости шагов. По умолчанию: 50 м.</text>
 	</string>
+
+	<string id="ui_mm_modded_exes_visual_3d_scopes_interpolation_based_scope_zoom">
+		<text>Определять переход прицеливания по интерполяции модели (interpolation_based_scope_zoom)</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_interpolation_based_scope_zoom_desc">
+		<text>Определяет завершение перехода в прицеливание по интерполированному положению интерфейсной модели. По умолчанию выключено.</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_x">
+		<text>Параметр X шейдера коллиматорного прицела (reflex_param_x)</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_x_desc">
+		<text>Назначение зависит от установленного шейдера коллиматорного прицела. Диапазон: от 0 до 1000. По умолчанию: 0.</text>
+	</string>
+	<string id="ui_mm_reflex_param_x">
+		<text>Параметр X шейдера коллиматорного прицела</text>
+	</string>
+	<string id="ui_mm_reflex_param_x_desc">
+		<text>Назначение зависит от установленного шейдера коллиматорного прицела. Диапазон: от 0 до 1000. По умолчанию: 0.</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_y">
+		<text>Параметр Y шейдера коллиматорного прицела (reflex_param_y)</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_y_desc">
+		<text>Назначение зависит от установленного шейдера коллиматорного прицела. Диапазон: от 0 до 1000. По умолчанию: 0.</text>
+	</string>
+	<string id="ui_mm_reflex_param_y">
+		<text>Параметр Y шейдера коллиматорного прицела</text>
+	</string>
+	<string id="ui_mm_reflex_param_y_desc">
+		<text>Назначение зависит от установленного шейдера коллиматорного прицела. Диапазон: от 0 до 1000. По умолчанию: 0.</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_z">
+		<text>Параметр Z шейдера коллиматорного прицела (reflex_param_z)</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_z_desc">
+		<text>Назначение зависит от установленного шейдера коллиматорного прицела. Диапазон: от 0 до 1000. По умолчанию: 0.</text>
+	</string>
+	<string id="ui_mm_reflex_param_z">
+		<text>Параметр Z шейдера коллиматорного прицела</text>
+	</string>
+	<string id="ui_mm_reflex_param_z_desc">
+		<text>Назначение зависит от установленного шейдера коллиматорного прицела. Диапазон: от 0 до 1000. По умолчанию: 0.</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_w">
+		<text>Параметр W шейдера коллиматорного прицела (reflex_param_w)</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_w_desc">
+		<text>Назначение зависит от установленного шейдера коллиматорного прицела. Диапазон: от 0 до 1000. По умолчанию: 0.</text>
+	</string>
+	<string id="ui_mm_reflex_param_w">
+		<text>Параметр W шейдера коллиматорного прицела</text>
+	</string>
+	<string id="ui_mm_reflex_param_w_desc">
+		<text>Назначение зависит от установленного шейдера коллиматорного прицела. Диапазон: от 0 до 1000. По умолчанию: 0.</text>
+	</string>
 </string_table>

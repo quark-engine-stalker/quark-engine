@@ -500,6 +500,7 @@ bool CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR fil
 	graph().on_load();
 	if (!objects().load(source))
 		return false;
+	spawns().remap_legacy(objects().objects());
 
 	VERIFY(can_register_objects());
 	can_register_objects(false);

@@ -503,6 +503,8 @@ public:
 
 	bool Weapon_IsGrenadeLauncherAttached();
 	bool Weapon_IsScopeAttached();
+	bool IsPending();
+	void SetPending(bool pending);
 	bool Weapon_IsSilencerAttached();
 
 	int Weapon_GrenadeLauncher_Status();

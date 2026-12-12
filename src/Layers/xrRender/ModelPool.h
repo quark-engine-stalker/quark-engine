@@ -34,7 +34,9 @@ private:
 		shared_str name;
 		dxRender_Visual* model;
 		u32 refs;
-		bool unused_manifest_base = false;
+		bool retire_on_trim = false;
+		bool reloadable_world = false;
+		bool idle_at_unload = false;
 
 		ModelDef()
 		{
@@ -69,7 +71,7 @@ private:
 	void Destroy();
 	dxRender_Visual* ExtractUnreferencedBaseForChild(const shared_str& name);
 	void EraseModelIndex(u32 index);
-	void ReleaseUnusedBases(bool manifest_only);
+	void ReleaseUnusedBases(bool marked_only);
 	dxRender_Visual* CreateFromPrepared(LPCSTR normalized_name, LPCSTR requested_name, bool assert,
 		u64* wait_ticks = nullptr, u64* finalize_ticks = nullptr);
 	void RecordLevelModel(LPCSTR normalized_name);
@@ -80,7 +82,7 @@ public:
 	dxRender_Visual* Instance_Duplicate(dxRender_Visual* V);
 	dxRender_Visual* Instance_Load(LPCSTR N, BOOL allow_register, bool assert = true);
 	dxRender_Visual* Instance_Load(LPCSTR N, IReader* data, BOOL allow_register);
-	void Instance_Register(LPCSTR N, dxRender_Visual* V);
+	void Instance_Register(LPCSTR N, dxRender_Visual* V, bool file_backed);
 	void MarkManifestBase(dxRender_Visual* V);
 	dxRender_Visual* Instance_Find(LPCSTR N);
 

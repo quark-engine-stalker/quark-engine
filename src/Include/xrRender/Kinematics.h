@@ -131,6 +131,9 @@ public:
 	// owed; FinishBonesOnMain() then runs it serially, on the same finished pose it
 	// would have seen at the end of CalculateBones(). Returns true if a callback ran.
 	virtual bool FinishBonesOnMain() = 0;
+
+	// Evaluate a newly played script attachment before Lua reads its bones.
+	virtual void CalculateScriptAttachmentBones() { CalculateBones(TRUE); }
 };
 
 IC IKinematics* PKinematics(IRenderVisual* V) { return V ? V->dcast_PKinematics() : 0; }

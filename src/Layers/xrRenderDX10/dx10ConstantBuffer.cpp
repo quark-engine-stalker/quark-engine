@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "dx10ConstantBuffer.h"
+#include "../../xrCore/engine_error_logger.h"
 
 #include "dx10BufferUtils.h"
 #include "../xrRender/dxRenderDeviceRender.h"
@@ -60,7 +61,7 @@ bool dx10ConstantBuffer::Similar(dx10ConstantBuffer& _in)
 	if (m_strBufferName._get() != _in.m_strBufferName._get())
 		return false;
 
-	if (m_eBufferType != _in.m_eBufferType)
+	if (m_eBufferType != _in.m_eBufferType || m_uiBufferSize != _in.m_uiBufferSize)
 		return false;
 
 	if (m_uiMembersCRC != _in.m_uiMembersCRC)
@@ -84,7 +85,7 @@ bool dx10ConstantBuffer::Similar(dx10ConstantBuffer& _in)
 	return true;
 }
 
-void dx10ConstantBuffer::Flush(u32 size)
+bool dx10ConstantBuffer::Flush(u32 size)
 {
 	// Shorten only the big bone-palette uploads: a short upload costs one more Map
 	// when the next shader reads further without any data change.
@@ -92,15 +93,26 @@ void dx10ConstantBuffer::Flush(u32 size)
 		size = m_uiBufferSize;
 	if (size && (m_bChanged || size > m_uiUploadedSize))
     {
-		void* pData;
+		static bool map_failed = false; // immediate context, render thread only
+		void* pData = nullptr;
 #ifdef USE_DX11
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
-		CHK_DX(HW.pContext->Map(m_pBuffer, 0, D3D_MAP_WRITE_DISCARD, 0, &mapped));
+		const HRESULT hr = HW.pContext->Map(m_pBuffer, 0, D3D_MAP_WRITE_DISCARD, 0, &mapped);
 		pData = mapped.pData;
 #else
-		CHK_DX(m_pBuffer->Map(D3D_MAP_WRITE_DISCARD, 0, &pData));
+		const HRESULT hr = m_pBuffer->Map(D3D_MAP_WRITE_DISCARD, 0, &pData);
 #endif
-		VERIFY(pData);
+		if (FAILED(hr) || !pData)
+		{
+			// Keep the shadow dirty and retry on the next draw. Report once per
+			// failure streak, even when thousands of draws share the device.
+			if (!map_failed)
+				EngineErrorLogger::ReportRenderFailure(FAILED(hr) ? hr : E_POINTER,
+					HW.pDevice->GetDeviceRemovedReason(), "Map(constant buffer)", DEBUG_INFO);
+			map_failed = true;
+			return false;
+		}
+		map_failed = false;
         VERIFY(m_pBufferData);
 		CopyMemory(pData, m_pBufferData, size);
 #ifdef USE_DX11
@@ -113,4 +125,5 @@ void dx10ConstantBuffer::Flush(u32 size)
 		g_frame_stats.count(fcCBufferUploads, 1);
 		g_frame_stats.count(fcCBufferBytes, size);
     }
+	return true;
 }

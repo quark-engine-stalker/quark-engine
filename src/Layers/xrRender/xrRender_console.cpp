@@ -414,6 +414,14 @@ float ps_r4_hdr10_sun_dusk_end     = 21.0f; // r4-only, 24 hour format
 float ps_r2_img_exposure = 1.0f; // r2-only
 float ps_r2_img_gamma = 1.0f; // r2-only
 float ps_r2_img_saturation = 1.0f; // r2-only
+float ps_r4_atlas_resolution = 0.6666667f;
+int ps_r4_atlas = 0;
+int ps_r4_atlas_width = 2048;
+int ps_r4_atlas_height = 2048;
+u32 ps_r4_atlas_msaa = 2;
+static xr_token ui_3d_icons_msaa_token[] = {
+    {"st_opt_off", 0}, {"2x", 1}, {"4x", 2}, {nullptr, 0}
+};
 Fvector ps_r2_img_cg = {.0f, .0f, .0f}; // r2-only
 
 Fvector4 ps_pp_bloom_thresh = { .7, .8f, .9f, .0f };
@@ -445,6 +453,8 @@ Fvector4 ps_s3ds_param_1 = { 0, 0, 0, 0 };
 Fvector4 ps_s3ds_param_2 = { 0, 0, 0, 0 };
 Fvector4 ps_s3ds_param_3 = { 0, 0, 0, 0 };
 Fvector4 ps_s3ds_param_4 = { 0, 0, 0, 0 };
+Fvector4 ps_reflex_param = { 0, 0, 0, 0 };
+int interpolation_based_scope_zoom = 0;
 
 float hud_fov_aim_factor = 0;
 
@@ -1454,6 +1464,11 @@ void xrRender_initconsole()
 	CMD4(CCC_Float,		"r2_gi_clip",			&ps_r2_GI_clip,				EPS,	0.1f	);
 	CMD4(CCC_Integer,	"r2_gi_depth",			&ps_r2_GI_depth,			1,		5		);
 	CMD4(CCC_Integer,	"r2_gi_photons",		&ps_r2_GI_photons,			8,		256		);
+    CMD4(CCC_Integer, "r4_atlas", &ps_r4_atlas, 0, 1);
+    CMD4(CCC_Float, "r4_atlas_resolution", &ps_r4_atlas_resolution, 0.1f, 1.0f);
+    CMD4(CCC_Integer, "r4_atlas_width", &ps_r4_atlas_width, 256, 4096);
+    CMD4(CCC_Integer, "r4_atlas_height", &ps_r4_atlas_height, 256, 4096);
+    CMD3(CCC_Token, "r4_atlas_msaa", &ps_r4_atlas_msaa, ui_3d_icons_msaa_token);
 	CMD4(CCC_Float,		"r2_gi_refl",			&ps_r2_GI_refl,				EPS_L,	0.99f	);
 
 	//Shader param stuff
@@ -1478,6 +1493,8 @@ void xrRender_initconsole()
 	CMD4(CCC_Vector4, "s3ds_param_2", &ps_s3ds_param_2, tw2_min, tw2_max);
 	CMD4(CCC_Vector4, "s3ds_param_3", &ps_s3ds_param_3, tw2_min, tw2_max);
 	CMD4(CCC_Vector4, "s3ds_param_4", &ps_s3ds_param_4, tw2_min, tw2_max);
+	CMD4(CCC_Vector4, "reflex_param", &ps_reflex_param, Fvector4().set(0, 0, 0, 0), Fvector4().set(1000, 1000, 1000, 1000));
+	CMD4(CCC_Integer, "interpolation_based_scope_zoom", &interpolation_based_scope_zoom, 0, 1);
 
 	CMD4(CCC_Float, "hud_fov_aim_factor", &hud_fov_aim_factor, 0.0f, 1.0f);
 

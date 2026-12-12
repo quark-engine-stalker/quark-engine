@@ -91,7 +91,7 @@ ICF bool dx10ConstantBuffer::UpdateData(u16 offset, const void* data, u32 dataSi
 
 IC bool dx10ConstantBuffer::SetData(R_constant_load& L, u32 relativeOffset, const void* data, u32 dataSize)
 {
-	const u32 offset = static_cast<u32>(L.index) + relativeOffset;
+	const u64 offset = static_cast<u64>(L.index) + relativeOffset;
 	if (!data || !dataSize || offset > u16(-1) || offset > m_uiBufferSize || dataSize > m_uiBufferSize - offset)
 		return false;
 
@@ -101,9 +101,12 @@ IC bool dx10ConstantBuffer::SetData(R_constant_load& L, u32 relativeOffset, cons
 // Typed setters already know the shader register width. Keeping it constant
 // avoids classifying the byte count again and calling a variable-size memcpy.
 template <u32 Size>
-ICF bool dx10ConstantBuffer::UpdateDataFixed(u16 offset, const void* data)
+ICF bool dx10ConstantBuffer::UpdateDataFixed(u64 offset, const void* data)
 {
-	VERIFY(static_cast<u32>(offset) + Size <= m_uiBufferSize);
+	// Array indices come from the mesh or effect, independent of the loaded
+	// shader layout. Validate the full byte range before the SIMD comparison.
+	if (offset + Size > m_uiBufferSize)
+		return false;
 	BYTE* const destination = static_cast<BYTE*>(m_pBufferData) + offset;
 	if (dx10_constant_buffer_detail::equal_data(
 		destination, static_cast<const BYTE*>(data), Size))
@@ -182,31 +185,28 @@ IC bool dx10ConstantBuffer::set(R_constant* C, R_constant_load& L, int A)
 IC bool dx10ConstantBuffer::seta(R_constant* C, R_constant_load& L, u32 e, const Fmatrix& A)
 {
 	VERIFY(RC_float == C->type);
-	u32 base;
+	u64 base;
 	Fvector4 data[4];
 	switch (L.cls)
 	{
 	case RC_2x4:
-		base = (u32)L.index + 2 * lineSize * e;
+		base = L.index + 2 * lineSize * static_cast<u64>(e);
 		data[0].set(A._11, A._21, A._31, A._41);
 		data[1].set(A._12, A._22, A._32, A._42);
-		VERIFY(base <= u16(-1));
-		return UpdateDataFixed<2 * lineSize>(static_cast<u16>(base), data);
+		return UpdateDataFixed<2 * lineSize>(base, data);
 	case RC_3x4:
-		base = (u32)L.index + 3 * lineSize * e;
+		base = L.index + 3 * lineSize * static_cast<u64>(e);
 		data[0].set(A._11, A._21, A._31, A._41);
 		data[1].set(A._12, A._22, A._32, A._42);
 		data[2].set(A._13, A._23, A._33, A._43);
-		VERIFY(base <= u16(-1));
-		return UpdateDataFixed<3 * lineSize>(static_cast<u16>(base), data);
+		return UpdateDataFixed<3 * lineSize>(base, data);
 	case RC_4x4:
-		base = (u32)L.index + 4 * lineSize * e;
+		base = L.index + 4 * lineSize * static_cast<u64>(e);
 		data[0].set(A._11, A._21, A._31, A._41);
 		data[1].set(A._12, A._22, A._32, A._42);
 		data[2].set(A._13, A._23, A._33, A._43);
 		data[3].set(A._14, A._24, A._34, A._44);
-		VERIFY(base <= u16(-1));
-		return UpdateDataFixed<4 * lineSize>(static_cast<u16>(base), data);
+		return UpdateDataFixed<4 * lineSize>(base, data);
 	default:
 #ifdef DEBUG
 		Debug.fatal		(DEBUG_INFO,"Invalid constant run-time-type for '%s'",*C->name);
@@ -222,24 +222,17 @@ IC bool dx10ConstantBuffer::seta(R_constant* C, R_constant_load& L, u32 e, const
 	VERIFY(RC_float == C->type);
 	VERIFY(RC_1x4 == L.cls || RC_1x3 == L.cls || RC_1x2 == L.cls);
 
-	u32 base = (u32)L.index + lineSize * e;
-	VERIFY(base <= u16(-1));
-	return UpdateDataFixed<lineSize>(static_cast<u16>(base), &A);
+	const u64 base = L.index + lineSize * static_cast<u64>(e);
+	return UpdateDataFixed<lineSize>(base, &A);
 }
 
 IC void* dx10ConstantBuffer::AccessDirect(R_constant_load& L, u32 DataSize)
 {
-	//	Check buffer size in client code: don't know if actual data will cross
-	//	buffer boundaries.
-	VERIFY(L.index<(int)m_uiBufferSize);
-	BYTE* res = ((BYTE*)m_pBufferData) + L.index;
+	if (L.index >= m_uiBufferSize || DataSize > m_uiBufferSize - L.index)
+		return nullptr;
 
-	if ((u32)L.index + DataSize <= m_uiBufferSize)
-	{
-		m_bChanged = true;
-		return res;
-	}
-	else return 0;
+	m_bChanged = true;
+	return static_cast<BYTE*>(m_pBufferData) + L.index;
 }
 
 #endif	//	dx10ConstantBuffer_impl_included

@@ -17,6 +17,7 @@
 #include "xr_ioconsole.h"
 #include "x_ray.h"
 #include "../xrCore/engine_error_logger.h"
+#include "../xrCore/quark_memory_management.h"
 #include "std_classes.h"
 #include "GameFont.h"
 #include "resource.h"
@@ -1750,7 +1751,8 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
 		ls_tip_number[0] = '\0';
 		ls_tip[0] = '\0';
 
-		if (g_pGameLevel)
+		const bool had_level = g_pGameLevel != nullptr;
+		if (had_level)
 		{
 			Console->Hide();
 			g_pGameLevel->net_Stop();
@@ -1765,6 +1767,8 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
 		}
 		R_ASSERT(0 != g_pGamePersistent);
 		g_pGamePersistent->Disconnect();
+		if (had_level && quark_memory::enabled())
+			Memory.mem_compact();
 	}
 	else if (E == eConsole)
 	{

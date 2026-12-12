@@ -21,13 +21,6 @@ xr_vector<IRender_Sector*>				dbg_sectors;
 
 void CPortalTraverser::traverse(IRender_Sector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM, u32 options)
 {
-	Fmatrix m_viewport_01 = {
-		1.f / 2.f, 0.0f, 0.0f, 0.0f,
-		0.0f, -1.f / 2.f, 0.0f, 0.0f,
-		0.0f, 0.0f, 1.0f, 0.0f,
-		1.f / 2.f + 0 + 0, 1.f / 2.f + 0 + 0, 0.0f, 1.0f
-	};
-
 	if (options & VQ_FADE)
 		f_portals.clear_and_reserve();
 
@@ -38,7 +31,16 @@ void CPortalTraverser::traverse(IRender_Sector* start, CFrustum& F, Fvector& vBa
 	i_options = options;
 	i_vBase = vBase;
 	i_mXFORM = mXFORM;
-	i_mXFORM_01.mul(m_viewport_01, mXFORM);
+	if (options & VQ_SCISSOR)
+	{
+		const Fmatrix viewport_01 = {
+			1.f / 2.f, 0.0f, 0.0f, 0.0f,
+			0.0f, -1.f / 2.f, 0.0f, 0.0f,
+			0.0f, 0.0f, 1.0f, 0.0f,
+			1.f / 2.f + 0 + 0, 1.f / 2.f + 0 + 0, 0.0f, 1.0f
+		};
+		i_mXFORM_01.mul(viewport_01, mXFORM);
+	}
 	i_start = (CSector*)start;
 	r_sectors.clear_and_reserve();
 	traversal_tasks.clear_and_reserve();

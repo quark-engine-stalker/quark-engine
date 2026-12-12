@@ -73,11 +73,14 @@ static ref_shader& GetCachedUIShader(const char* sh, const char* tex)
 
 void dxUIShader::Copy(IUIShader& _in)
 {
+	// The render backend borrows the shader and its texture list for the draw.
+	RDEVICE.WaitSceneRendered();
 	*this = *((dxUIShader*)&_in);
 }
 
 void dxUIShader::create(LPCSTR sh, LPCSTR tex, bool no_cache)
 {
+	RDEVICE.WaitSceneRendered();
 	if (no_cache)
 	{
 		hShader.create(sh, tex);

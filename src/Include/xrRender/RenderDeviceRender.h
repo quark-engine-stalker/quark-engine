@@ -61,14 +61,23 @@ public:
 	enum class latency_frame_limit { late, before_input, driver };
 	virtual latency_frame_limit LatencyFrameBegin(int fps_limit) = 0;
 	virtual void LatencyRenderBegin() = 0;
-	// r__low_latency for QUARK-PANEL, per mode off, on, reflex, reflex_boost; 0 where a mode is not measured yet.
+	// r__low_latency for QUARK-PANEL; samples are ordered off, on, reflex, reflex_boost.
 	struct latency_report
 	{
-		u32 mode;
-		bool reflex_missing; // Reflex is chosen but the driver refused it: the mode works as off
-		bool cannot_measure;
-		float ms[4], fps[4];
-		float wait_ms; // the low latency wait before the input (the engine's or the Reflex sleep), a frame, the last second
+		struct sample
+		{
+			float ms = 0.f;
+			float fps = 0.f;
+			float gpu_pending = 0.f;
+			u32 age_seconds = 0;
+			bool same_view = false;
+		};
+		sample modes[4];
+		u32 mode = 0;
+		int gpu_pending = -1; // prior render frames still in flight at the latest input boundary
+		bool current_sample = false;
+		bool reflex_missing = false;
+		bool cannot_measure = false;
 	};
 	// measure keeps the latency measured; only in a level, the menu's frame limit falsifies it
 	virtual void LatencyReport(latency_report& report, bool measure) = 0;

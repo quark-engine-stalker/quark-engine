@@ -26,6 +26,7 @@ public:
 protected:
 	OBJECT_REGISTRY m_objects;
 	std::array<CSE_ALifeDynamicObject*, 65536> m_object_by_id{};
+	u64 m_scan_epoch;
 
 private:
 	void save(IWriter& memory_stream, CSE_ALifeDynamicObject* object, u32& object_count);
@@ -41,6 +42,8 @@ public:
 	IC void add(CSE_ALifeDynamicObject* object);
 	IC void remove(const ALife::_OBJECT_ID& id, bool no_assert = false);
 	IC CSE_ALifeDynamicObject* object(const ALife::_OBJECT_ID& id, bool no_assert = false) const;
+	IC CSE_ALifeDynamicObject* next_script_object(u32& id, u32 end) const;
+	u64 scan_epoch() const { return m_scan_epoch; }
 	IC const OBJECT_REGISTRY& objects() const;
 	IC OBJECT_REGISTRY& objects();
 };

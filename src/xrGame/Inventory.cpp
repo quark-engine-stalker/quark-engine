@@ -573,7 +573,7 @@ void CInventory::Activate_deffered	(u32 slot, u32 _frame)
 
 void CInventory::Activate(u16 slot, bool bForce)
 {
-	if (!OnServer())
+	if (!OnServer() || slot > LastSlot())
 	{
 		return;
 	}
@@ -603,8 +603,6 @@ void CInventory::Activate(u16 slot, bool bForce)
 #endif
 		return;
 	}
-
-	R_ASSERT2(slot<=LastSlot(), "wrong slot number");
 
 	if (slot != NO_ACTIVE_SLOT && !m_slots[slot].CanBeActivated())
 		return;
@@ -684,7 +682,7 @@ void CInventory::Activate(u16 slot, bool bForce)
 
 PIItem CInventory::ItemFromSlot(u16 slot) const
 {
-	if (slot == NO_ACTIVE_SLOT)
+	if (slot == NO_ACTIVE_SLOT || slot > LastSlot())
 		return nullptr;
 
 	return m_slots[slot].m_pIItem;

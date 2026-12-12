@@ -857,6 +857,18 @@ u8 CScriptGameObject::GetAmmoType()
 	return weapon->GetAmmoType();
 }
 
+bool CScriptGameObject::IsPending()
+{
+	const auto* item = smart_cast<CHudItem*>(&object());
+	return item && item->IsPending();
+}
+
+void CScriptGameObject::SetPending(bool pending)
+{
+	if (auto* item = smart_cast<CHudItem*>(&object()))
+		item->SetPending(pending);
+}
+
 void CScriptGameObject::SetMainWeaponType(u32 type)
 {
 	CWeapon* weapon = smart_cast<CWeapon*>(&object());
@@ -1330,6 +1342,7 @@ void CScriptGameObject::StartUpgrade(CScriptGameObject* obj)
 
 script_attachment* CScriptGameObject::AddAttachment(LPCSTR name, LPCSTR model_name)
 {
+	Device.WaitSceneRendered();
 	script_attachment* att = xr_new<script_attachment>(name, model_name);
 	R_ASSERT(att);
 	att->SetParent(&object());
@@ -1343,6 +1356,7 @@ script_attachment* CScriptGameObject::GetAttachment(LPCSTR name)
 
 void CScriptGameObject::RemoveAttachment(LPCSTR name)
 {
+	Device.WaitSceneRendered();
 	object().remove_attachment(name);
 }
 

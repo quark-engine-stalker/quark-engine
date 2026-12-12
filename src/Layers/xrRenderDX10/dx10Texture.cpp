@@ -9,6 +9,7 @@
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/x_ray.h"
 #include "../../xrCore/adaptive_memory_policy.h"
+#include "../../xrCore/quark_memory_management.h"
 #include "bc7_encoder.h"
 
 #include <atomic>
@@ -944,6 +945,9 @@ struct transcode_state
     u64 queued_bytes = 0;
     HANDLE thread = nullptr;
     bool running = false;
+    u32 generation = 0;
+    std::atomic<u64> next_pressure_poll{0};
+    std::atomic<bool> memory_pressure{false};
     std::atomic<bool> stop{ false };
     string_path folder = {};
     u32 encoded = 0, rejected = 0, trim_checked = 0, trim_found = 0;
@@ -1318,6 +1322,8 @@ void transcode_one(transcode_state& t, const transcode_job& job)
     const size_t head_bytes = sizeof(u32) + sizeof(header) + sizeof(header_dx10);
     const size_t file_bytes = head_bytes + blocks_bytes + sizeof(u64);
     std::unique_ptr<u8, rgb24_pixels_deleter> out(static_cast<u8*>(xr_malloc_uninitialized(file_bytes)));
+    if (!out)
+        return;
 
     header hdr = {};
     hdr.size = sizeof(header);
@@ -1440,32 +1446,112 @@ DWORD WINAPI transcode_thread(void*)
 
 void queue_transcode(const shared_surface_key& key, const void* data, size_t size, float min_db = 0.0f)
 {
+    // Loading does not run the gameplay frame callback. Check before allocating an optional input copy.
+    if (RImplementation.system_memory_pressure())
+        return;
+
     transcode_state& t = transcoder();
     // The file stays in memory until its turn: this bounds it. A texture past the limit gets its chance on the next load.
     static const u64 queue_limit = u64(xr_memory_policy::query().mode == xr_memory_policy::tier::constrained ? 128u : 1024u) * 1024u * 1024u;
+    u32 generation;
     {
         xrCriticalSectionGuard guard(t.lock);
-        if (t.stop.load(std::memory_order_relaxed) || t.queued_bytes + size > queue_limit || !t.seen.insert(key.hash).second)
+        if ((t.memory_pressure.load(std::memory_order_relaxed) && quark_memory::enabled()) ||
+            t.stop.load(std::memory_order_relaxed) ||
+            t.queued_bytes + size > queue_limit || !t.seen.insert(key.hash).second)
             return;
         t.queued_bytes += size;
+        generation = t.generation;
     }
-    u8* copy = static_cast<u8*>(xr_malloc_uninitialized(size));
-    std::memcpy(copy, data, size);
+
+    std::unique_ptr<u8, quark_dds::rgb24_pixels_deleter> copy(
+        static_cast<u8*>(xr_malloc_uninitialized(size)));
+    if (copy)
+        std::memcpy(copy.get(), data, size);
+
     xrCriticalSectionGuard guard(t.lock);
-    t.queue.push_back({ key, copy, size, min_db });
-    if (!t.running)
+    // Admission may change while this producer copies the input.
+    if (copy && generation == t.generation &&
+        (!t.memory_pressure.load(std::memory_order_relaxed) || !quark_memory::enabled()) &&
+        !t.stop.load(std::memory_order_relaxed))
     {
-        if (t.thread)
+        if (!t.running)
         {
-            WaitForSingleObject(t.thread, INFINITE); // it left its loop under this lock's last hold, nearly gone
-            CloseHandle(t.thread);
+            if (t.thread)
+            {
+                WaitForSingleObject(t.thread, INFINITE); // it already left its loop and will not take the lock again
+                CloseHandle(t.thread);
+            }
+            t.thread = CreateThread(nullptr, 0, &transcode_thread, nullptr, 0, nullptr);
+            t.running = t.thread != nullptr;
         }
-        t.running = true;
-        t.thread = CreateThread(nullptr, 0, &transcode_thread, nullptr, 0, nullptr);
-        if (!t.thread)
-            t.running = false;
+        if (t.running)
+        {
+            t.queue.push_back({ key, copy.get(), size, min_db });
+            copy.release();
+            return;
+        }
     }
+
+    t.queued_bytes -= size;
+    if (generation == t.generation)
+        t.seen.erase(key.hash);
 }
+}
+
+bool CRender::system_memory_pressure()
+{
+    if (!quark_memory::enabled())
+        return false;
+
+    transcode_state& t = transcoder();
+    const u64 now = GetTickCount64();
+    if (now < t.next_pressure_poll.load(std::memory_order_acquire))
+        return t.memory_pressure.load(std::memory_order_relaxed);
+
+    xr_vector<transcode_job> retired;
+    u64 bytes = 0;
+    MEMORYSTATUSEX status = {};
+    status.dwLength = sizeof(status);
+    bool low, changed = false;
+    {
+        xrCriticalSectionGuard guard(t.lock);
+        if (!quark_memory::enabled())
+            return false;
+        if (now < t.next_pressure_poll.load(std::memory_order_relaxed))
+            return t.memory_pressure.load(std::memory_order_relaxed);
+
+        const bool previous = t.memory_pressure.load(std::memory_order_relaxed);
+        low = previous;
+        if (GlobalMemoryStatusEx(&status))
+            low = quark_memory::under_pressure(
+                status.ullTotalPhys >> 20, status.ullAvailPhys >> 20, status.ullAvailPageFile >> 20, previous);
+
+        changed = low != previous;
+        if (changed && low)
+        {
+            // The worker still owns its current job. Only discard jobs it has not started.
+            retired.swap(t.queue);
+            for (const transcode_job& job : retired)
+            {
+                bytes += job.size;
+                t.seen.erase(job.key.hash);
+            }
+            t.queued_bytes -= bytes;
+        }
+        t.memory_pressure.store(low, std::memory_order_relaxed);
+        t.next_pressure_poll.store(now + quark_memory::pressure_poll_interval_ms, std::memory_order_release);
+    }
+
+    for (transcode_job& job : retired)
+        xr_free(job.data);
+    if (changed)
+        Msg("* [Quark Memory Management] pressure %s, available RAM=%llu MiB, commit headroom=%llu MiB",
+            low ? "entered" : "cleared", status.ullAvailPhys >> 20, status.ullAvailPageFile >> 20);
+    if (bytes)
+        Msg("* [Quark Memory Management] pressure: released %llu MiB of pending texture inputs (%zu jobs)",
+            bytes >> 20, retired.size());
+    return low;
 }
 
 void CRender::texture_transcode_stop()
@@ -1481,9 +1567,13 @@ void CRender::texture_transcode_stop()
         WaitForSingleObject(thread, INFINITE);
     xrCriticalSectionGuard guard(t.lock);
     for (transcode_job& job : t.queue)
+    {
         xr_free(job.data);
+        t.queued_bytes -= job.size;
+    }
     t.queue.clear();
-    t.queued_bytes = 0;
+    // Late producers still own their reservations until they finish copying.
+    ++t.generation;
     t.seen.clear();
     if (t.thread)
         CloseHandle(t.thread);

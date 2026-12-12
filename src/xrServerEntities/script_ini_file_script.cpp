@@ -12,6 +12,7 @@
 #include "string_table.h"
 #include "script_engine.h"
 #include "ai_space.h"
+#include "../xrGame/quark_lua_optimizer.h"
 
 using namespace luabind;
 
@@ -219,4 +220,5 @@ void CScriptIniFile::script_register(lua_State* L)
 		// demonized: get translation strings table
 		def("get_string_table", &get_string_table)
 	];
+	quark_lua::register_ini_lookup(L);
 }

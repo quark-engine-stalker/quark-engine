@@ -110,7 +110,7 @@ dx10ConstantBuffer& R_constants::GetCBuffer(R_constant* C, BufferType BType, u32
 	return *ptr;
 }
 
-void R_constants::flush_cache()
+bool R_constants::flush_cache()
 {
 	ref_cbuffer* const stage_buffers[BT_Count] =
 	{
@@ -127,12 +127,14 @@ void R_constants::flush_cache()
 		u16 mask = m_dirty_masks[stage];
 		for (u32 index = 0; mask && index < CBackend::MaxCBuffers; ++index, mask >>= 1)
 		{
-			if ((mask & 1u) && stage_buffers[stage][index])
-				stage_buffers[stage][index]->Flush(m_used_size[stage][index]);
+			if ((mask & 1u) && stage_buffers[stage][index] &&
+				!stage_buffers[stage][index]->Flush(m_used_size[stage][index]))
+				return false;
 		}
 		m_dirty_masks[stage] = 0;
 	}
 	m_any_dirty = false;
+	return true;
 }
 
 /*

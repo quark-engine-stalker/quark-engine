@@ -193,12 +193,12 @@ namespace xr_imgui
         if (m_editor_shown)
         {
             ShowMain();
-            if (m_settings_open)
-                DrawSettings();
             if (imgui_demo)     ImGui::ShowDemoWindow(&imgui_demo);
             if (imgui_metrics)  ImGui::ShowMetricsWindow(&imgui_metrics);
         }
         mt_panel_frame(*this, m_mt_panel);
+        if (m_settings_open)
+            DrawSettings();
 
         if (m_input && io.WantSetMousePos)
         {
@@ -338,8 +338,20 @@ namespace xr_imgui
     void ide::ShowMTPanel(bool open)
     {
         m_mt_panel = open;
+        if (!open && !m_editor_shown)
+        {
+            m_settings_open = false;
+            m_settings_slot = -1;
+        }
         if (open || !m_editor_shown)
             EnableInput(open);
+    }
+
+    void ide::ShowQuarkSettings()
+    {
+        m_settings_open = true;
+        m_settings_slot = -1;
+        EnableInput();
     }
 
     void* ide::PanelImage(panel_image which, u32& width, u32& height)

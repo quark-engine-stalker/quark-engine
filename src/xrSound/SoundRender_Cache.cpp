@@ -4,6 +4,7 @@
 
 
 #include "SoundRender_Cache.h"
+#include "../xrCore/quark_memory_management.h"
 
 CSoundRender_Cache::CSoundRender_Cache()
 {
@@ -60,6 +61,7 @@ BOOL CSoundRender_Cache::request(cache_cat& cat, u32 id)
 		_stat_hit ++;
 		cache_line* L = c_storage + cptr;
 		move2top(L);
+		touch_line(L);
 		return FALSE;
 	}
 
@@ -72,7 +74,7 @@ BOOL CSoundRender_Cache::request(cache_cat& cat, u32 id)
 		c_begin->loopback = NULL;
 	}
 
-	commit_line(c_begin);
+	touch_line(c_begin);
 	// 3. associate
 	cptr = c_begin->id;
 	c_begin->loopback = &cptr;
@@ -81,18 +83,81 @@ BOOL CSoundRender_Cache::request(cache_cat& cat, u32 id)
 	return TRUE;
 }
 
-void CSoundRender_Cache::commit_line(cache_line* line)
+void CSoundRender_Cache::touch_line(const cache_line* line)
 {
     if (!virtual_storage)
         return;
-    const size_t begin = (static_cast<size_t>(line->id) * _line / page_size) * page_size;
-    if (begin >= committed_begin)
+
+    const size_t offset = size_t(line->id) * _line;
+    const size_t first = offset / page_size;
+    const size_t last = (offset + _line - 1) / page_size;
+    const u64 stamp = GetTickCount64() + 1;
+    for (size_t page = first; page <= last; ++page)
+    {
+        if (!last_touch[page])
+        {
+            void* committed = VirtualAlloc(data + page * page_size, page_size, MEM_COMMIT, PAGE_READWRITE);
+            R_ASSERT2(committed, "Sound cache page commit failed");
+            committed_bytes += page_size;
+        }
+        last_touch[page] = stamp;
+    }
+}
+
+void CSoundRender_Cache::maintain()
+{
+    // Called by the audio owner after all fill_block copies. OpenAL owns its
+    // submitted buffers, so no decoder or playback pointer borrows these pages.
+    if (!virtual_storage || committed_bytes <= (8u << 20) || !quark_memory::enabled())
         return;
-    // Unused LRU slots are consumed from the end. Reused lines remain inside
-    // this committed suffix, so subsequent misses need no system call.
-    void* committed = VirtualAlloc(data + begin, committed_begin - begin, MEM_COMMIT, PAGE_READWRITE);
-    R_ASSERT2(committed, "Sound cache page commit failed");
-    committed_begin = begin;
+    const u64 now = GetTickCount64();
+    if (now < next_scan)
+        return;
+
+    if (now >= next_pressure_poll)
+    {
+        MEMORYSTATUSEX status = {};
+        status.dwLength = sizeof(status);
+        if (GlobalMemoryStatusEx(&status))
+            low_memory = quark_memory::under_pressure(status.ullTotalPhys >> 20,
+                status.ullAvailPhys >> 20, status.ullAvailPageFile >> 20, low_memory);
+        next_pressure_poll = now + quark_memory::pressure_poll_interval_ms;
+    }
+    next_scan = now + (low_memory ? 10 : 50);
+    if (!low_memory && committed_bytes <= (64u << 20))
+        return;
+
+    const size_t pages = reserved_bytes / page_size;
+    const u64 grace = low_memory ? 90000 : 300000;
+    // Bound both the search and OS work per audio update. No cache-wide purge.
+    for (size_t n = 0; n < 64 && n < pages; ++n)
+    {
+        const size_t page = scan_page;
+        if (++scan_page == pages)
+            scan_page = 0;
+        if (!last_touch[page] || now < last_touch[page] + grace)
+            continue;
+
+        const size_t begin = page * page_size;
+        if (!VirtualFree(data + begin, page_size, MEM_DECOMMIT))
+            return;
+        last_touch[page] = 0;
+        committed_bytes -= page_size;
+
+        // A PCM line may span two regions. Touching it protects both, and
+        // dropping either invalidates the entire line in its source table.
+        const size_t end = _min(begin + page_size, size_t(_total));
+        for (size_t i = begin / _line; i <= (end - 1) / _line; ++i)
+        {
+            cache_line& line = c_storage[i];
+            if (line.loopback)
+            {
+                *line.loopback = CAT_FREE;
+                line.loopback = nullptr;
+            }
+        }
+        return;
+    }
 }
 
 void CSoundRender_Cache::initialize(u32 total_kb, u32 bytes_per_line)
@@ -115,7 +180,11 @@ void CSoundRender_Cache::initialize(u32 total_kb, u32 bytes_per_line)
     virtual_storage = data != nullptr;
     if (!virtual_storage)
         data = xr_alloc<u8>(_total);
-    committed_begin = virtual_storage ? reserved_bytes : 0;
+    if (virtual_storage)
+    {
+        last_touch = xr_alloc<u64>(reserved_bytes / page_size);
+        ZeroMemory(last_touch, sizeof(u64) * (reserved_bytes / page_size));
+    }
     c_storage = xr_alloc<cache_line>(_count);
     Msg("* sound : cache capacity: %d kb, %d lines, %d bpl, lazy=%u", _total / 1024, _count, _line, virtual_storage);
     format();
@@ -161,7 +230,8 @@ void CSoundRender_Cache::purge()
     {
         const BOOL decommitted = VirtualFree(data, reserved_bytes, MEM_DECOMMIT);
         R_ASSERT2(decommitted, "Sound cache page decommit failed");
-        committed_begin = reserved_bytes;
+        ZeroMemory(last_touch, sizeof(u64) * (reserved_bytes / page_size));
+        committed_bytes = 0;
     }
 }
 
@@ -177,7 +247,10 @@ void CSoundRender_Cache::destroy()
     else
         xr_free(data);
     virtual_storage = false;
-    reserved_bytes = committed_begin = page_size = 0;
+    xr_free(last_touch);
+    reserved_bytes = committed_bytes = page_size = scan_page = 0;
+    next_scan = next_pressure_poll = 0;
+    low_memory = false;
 	xr_free(c_storage);
 	c_begin = NULL;
 	c_end = NULL;

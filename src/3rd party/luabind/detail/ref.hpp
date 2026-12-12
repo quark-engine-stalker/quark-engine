@@ -101,6 +101,8 @@ namespace luabind { namespace detail
 		bool same_vm(const lua_reference& other) const
 		{ return is_valid() && other.is_valid() && m_vm_token == other.m_vm_token; }
 
+		int registry_index() const { return is_valid() ? m_ref : LUA_NOREF; }
+
 		bool is_valid() const
 		{ return m_ref != LUA_NOREF && m_vm_token && m_vm_token->alive; }
 

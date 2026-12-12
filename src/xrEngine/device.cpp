@@ -465,7 +465,7 @@ void CRenderDevice::ProcessFrameTail()
 		{
 			// NPC foot rays and can_kill rays are independent per NPC, the client export uses none
 			frame_tail_batch batch = {&seqFrameTail, 0};
-			const u32 lanes = _min(4u, _min(count / 8u, xr_jobs::worker_count() - 1u));
+			const u32 lanes = _min(8u, _min(count / 8u, xr_jobs::worker_count() - 1u));
 			xr_jobs::task_group group;
 			xr_jobs::submit_many(&frame_tail_lane, &batch, lanes - 1, &group, xr_jobs::priority::high);
 			frame_tail_lane(&batch);
@@ -601,15 +601,23 @@ void CRenderDevice::ProcessFrameParallelWork()
 
 	FinishFrameIndependentWork();
 
+	const bool has_parallel_workers = xr_jobs::worker_count() > 1;
+	const bool parallel_audio = has_parallel_workers && mt_tasks::on(mt_tasks::frame_audio);
+	const bool parallel_tail = has_parallel_workers && mt_tasks::on(mt_tasks::frame_tail);
+
+	// Start the native tail while the frame worker is still free to process audio.
+	xr_jobs::task_group tail_group;
+	const bool tail_submitted = parallel_tail && parallel_audio &&
+		xr_jobs::submit(&process_frame_tail, this, &tail_group, xr_jobs::priority::high);
+
 	// Audio shares nothing with the collector: no Lua, no game state written. Physics and the net above may enter Lua.
 	xr_jobs::task_group audio_group;
-	if (!mt_frame_lua_gc || !mt_tasks::on(mt_tasks::frame_audio) || xr_jobs::worker_count() <= 1 ||
+	if (!mt_frame_lua_gc || !parallel_audio ||
 		!xr_jobs::submit(&process_frame_audio, this, &audio_group, xr_jobs::priority::high))
 		process_frame_audio(this);
 
-	xr_jobs::task_group tail_group;
-	if (!mt_tasks::on(mt_tasks::frame_tail) || xr_jobs::worker_count() <= 1 ||
-		!xr_jobs::submit(&process_frame_tail, this, &tail_group, xr_jobs::priority::high))
+	if (!tail_submitted && (!parallel_tail ||
+		!xr_jobs::submit(&process_frame_tail, this, &tail_group, xr_jobs::priority::high)))
 		ProcessFrameTail();
 
 	// Last in the job: the render waits for grass and particles queued above, not for the collector. The VM is

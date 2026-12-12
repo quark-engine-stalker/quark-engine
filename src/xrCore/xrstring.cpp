@@ -5,6 +5,7 @@
 
 #include "FS_impl.h"
 
+#include <limits>
 #include <new>
 
 XRCORE_API str_container* g_pStringContainer = nullptr;
@@ -161,12 +162,14 @@ struct str_container_impl
 		for (u32 i = 0; i < buffer_size; ++i)
 		{
 			str_value* value = buffer[i];
-			string4096 temp;
+			string128 prefix;
 			while (value)
 			{
-				xr_sprintf(temp, sizeof(temp), "ref[%4u]-len[%3u]-crc[%8X] : %s\n",
-					value->dwReference.load(std::memory_order_relaxed), value->dwLength, value->dwCRC, value->value);
-				writer->w_string(temp);
+				const int prefix_length = xr_sprintf(prefix, sizeof(prefix), "ref[%4u]-len[%3u]-crc[%8X] : ",
+					value->dwReference.load(std::memory_order_relaxed), value->dwLength, value->dwCRC);
+				writer->w(prefix, prefix_length);
+				writer->w(value->value, value->dwLength);
+				writer->w_string("\n");
 				value = value->next;
 			}
 		}
@@ -226,9 +229,10 @@ str_value* str_container::dock(str_c value)
 	Memory.stat_strdock++;
 #endif
 
-	const u32 length = static_cast<u32>(xr_strlen(value));
+	const size_t byte_count = strlen(value);
+	R_ASSERT2(byte_count < (std::numeric_limits<u32>::max)() - string_header_size, "shared_str is too long");
+	const u32 length = static_cast<u32>(byte_count);
 	const u32 length_with_zero = length + 1;
-	VERIFY(string_header_size + length_with_zero < 4096);
 	const u32 crc = crc32(value, length);
 
 	xrSRWLockGuard guard(impl->lock_for(crc));

@@ -3,6 +3,7 @@
 #include "upscaler.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
+#include "../../xrEngine/customhud.h"
 
 #include "../xrRender/dxEnvironmentRender.h"
 
@@ -562,6 +563,9 @@ void CRenderTarget::phase_combine()
 		RCache.set_CullMode(CULL_CCW);
 		RCache.set_Stencil(FALSE);
 		RCache.set_ColorWriteEnable();
+		// Script HUD screens sample the same display depth as the transparent cover.
+		if (g_pGameLevel && g_hud->RenderActiveItemUIQuery())
+			RImplementation.r_dsgraph_render_hud_ui();
 		RImplementation.r_dsgraph_render_hud_sorted();
 	}
 

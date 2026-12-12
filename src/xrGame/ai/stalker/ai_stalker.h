@@ -144,14 +144,16 @@ private:
 	float m_fRankVisibility;
 	float m_fRankImmunity;
 
+	void forget_best_item(const CInventoryItem* item);
+
 	// best item/ammo selection members
 public:
 	bool m_item_actuality;
-	CInventoryItem* m_best_item_to_kill;
+	CInventoryItem* m_best_item_to_kill = nullptr;
 	float m_best_item_value;
-	CInventoryItem* m_best_ammo;
-	const CInventoryItem* m_best_found_item_to_kill;
-	const CInventoryItem* m_best_found_ammo;
+	CInventoryItem* m_best_ammo = nullptr;
+	const CInventoryItem* m_best_found_item_to_kill = nullptr;
+	const CInventoryItem* m_best_found_ammo = nullptr;
 	u32 m_best_item_info_update_id;
 	u32 m_best_item_info_cached_update_id;
 

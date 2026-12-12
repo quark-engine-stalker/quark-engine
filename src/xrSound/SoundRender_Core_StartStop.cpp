@@ -57,7 +57,9 @@ void CSoundRender_Core::i_rewind(CSoundRender_Emitter* E)
 	// Msg					("- %10s : %3d[%1.4f] : %s","i_rewind",E->dbg_ID,E->priority(),E->source->fname);
 	R_ASSERT(E);
 	R_ASSERT(E == E->target->get_emitter());
-	E->target->rewind();
+	// A target rebound after a device switch will queue from the reset cursor at render().
+	if (E->target->get_Rendering())
+		E->target->rewind();
 }
 
 BOOL CSoundRender_Core::i_allow_play(CSoundRender_Emitter* E)

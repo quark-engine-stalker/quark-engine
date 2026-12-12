@@ -42,15 +42,21 @@ public:
 class dxEnvDescriptorRender : public IEnvDescriptorRender
 {
 	friend class dxEnvDescriptorMixerRender;
+	friend class dxEnvironmentRender;
 public:
 	virtual void OnDeviceCreate(CEnvDescriptor& owner);
 	virtual void OnDeviceDestroy();
 
 	virtual void Copy(IEnvDescriptorRender& _in);
 private:
+	void EnsureTextures();
+	bool ReleaseTextures();
+	shared_str sky_name, sky_env_name, clouds_name;
 	ref_texture sky_texture;
 	ref_texture sky_texture_env;
 	ref_texture clouds_texture;
+	u32 last_used_time = 0;
+	bool textures_loaded = false;
 };
 
 class dxEnvDescriptorMixerRender : public IEnvDescriptorMixerRender
@@ -72,6 +78,7 @@ class dxEnvironmentRender : public IEnvironmentRender
 {
 public:
 	dxEnvironmentRender();
+	static u32 TrimWeatherTextures(CEnvironment& env, u32 limit, u32 inactive_idle_ms, u32 active_idle_ms);
 	virtual void Copy(IEnvironmentRender& _in);
 
 	virtual void OnFrame(CEnvironment& env);

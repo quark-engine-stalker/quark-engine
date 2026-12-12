@@ -503,6 +503,9 @@
     <ClCompile Include="r4_rendertarget_phase_bloom.cpp" />
     <ClCompile Include="r4_rendertarget_phase_combine.cpp" />
     <ClCompile Include="upscaler.cpp">
+      <!-- The DX11 backend throws HRESULT through FidelityFX's extern "C" API. -->
+      <ExceptionHandling>SyncCThrow</ExceptionHandling>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(xrSdkDir)FSR3\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="r4_rendertarget_phase_hdao.cpp" />
@@ -545,6 +548,12 @@
   </ItemGroup>
   <!-- AMD FSR 3.1 upscaler with the DX11 backend of OGSR (sdk\FSR3, MIT): upscaler.cpp -->
   <Import Project="$(xrSdkDir)FSR3\fsr3_dx11.props" />
+  <!-- LTCG also uses the exception model of the FidelityFX definitions. -->
+  <ItemGroup>
+    <ClCompile Update="$(Fsr3Root)src\components\fsr3upscaler\ffx_fsr3upscaler.cpp;$(Fsr3Root)src\backends\dx11\ffx_dx11.cpp">
+      <ExceptionHandling>SyncCThrow</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

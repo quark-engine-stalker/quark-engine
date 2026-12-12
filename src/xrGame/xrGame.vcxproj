@@ -630,6 +630,7 @@
     <ClInclude Include="alife_monster_patrol_path_manager.h" />
     <ClInclude Include="alife_monster_patrol_path_manager_inline.h" />
     <ClInclude Include="alife_object_registry.h" />
+    <ClInclude Include="quark_lua_optimizer.h" />
     <ClInclude Include="alife_object_registry_inline.h" />
     <ClInclude Include="alife_online_offline_group_brain.h" />
     <ClInclude Include="alife_online_offline_group_brain_inline.h" />
@@ -1115,6 +1116,10 @@
     <ClInclude Include="path_manager_solver.h" />
     <ClInclude Include="path_manager_solver_inline.h" />
     <ClInclude Include="patrol_path.h" />
+    <ClInclude Include="game_graph_builder.h" />
+    <ClInclude Include="spawn_overlays.h" />
+    <ClInclude Include="spawn_packs.h" />
+    <ClInclude Include="spawn_templates.h" />
     <ClInclude Include="patrol_path_inline.h" />
     <ClInclude Include="patrol_path_manager.h" />
     <ClInclude Include="patrol_path_manager_inline.h" />
@@ -1629,6 +1634,7 @@
     <ClInclude Include="ui\UISpinNum.h" />
     <ClInclude Include="ui\UISpinText.h" />
     <ClInclude Include="ui\UIStatic.h" />
+    <ClInclude Include="UI3dStatic.h" />
     <ClInclude Include="ui\UIStatix.h" />
     <ClInclude Include="ui\UIStats.h" />
     <ClInclude Include="ui\UIStatsIcon.h" />
@@ -2308,6 +2314,10 @@
       <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
     </ClCompile>
+    <ClCompile Include="quark_lua_optimizer.cpp">
+      <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
+      <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
+    </ClCompile>
     <ClCompile Include="alife_smart_terrain_registry.cpp" />
     <ClCompile Include="alife_smart_terrain_task.cpp" />
     <ClCompile Include="alife_smart_terrain_task_script.cpp">
@@ -2918,6 +2928,10 @@
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
     </ClCompile>
     <ClCompile Include="patrol_path.cpp" />
+    <ClCompile Include="game_graph_builder.cpp" />
+    <ClCompile Include="spawn_overlays.cpp" />
+    <ClCompile Include="spawn_packs.cpp" />
+    <ClCompile Include="spawn_templates.cpp" />
     <ClCompile Include="patrol_path_manager.cpp">
       <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
@@ -3815,6 +3829,7 @@
     <ClCompile Include="ui\UISpinNum.cpp" />
     <ClCompile Include="ui\UISpinText.cpp" />
     <ClCompile Include="ui\UIStatic.cpp" />
+    <ClCompile Include="UI3dStatic.cpp" />
     <ClCompile Include="ui\UIStatic_script.cpp">
       <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>

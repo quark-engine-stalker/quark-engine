@@ -98,6 +98,8 @@ void CUIStatic::CreateShader(const char* tex, const char* sh)
 
 void CUIStatic::InitTextureEx(LPCSTR tex_name, LPCSTR sh_name)
 {
+	// Keep the shader and the atlas rectangle in the same render-safe update.
+	Device.WaitSceneRendered();
 	LPCSTR res_shname = UIRender->UpdateShaderName(tex_name, sh_name);
 	CUITextureMaster::InitTexture(tex_name, &m_UIStaticItem, res_shname);
 

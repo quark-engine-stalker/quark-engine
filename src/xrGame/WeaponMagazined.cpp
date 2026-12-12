@@ -152,7 +152,8 @@ void CWeaponMagazined::Load(LPCSTR section)
 	m_sSndShotCurrent = IsSilencerAttached() ? "sndSilencerShot" : "sndShot";
 
 	//звуки и партиклы глушителя, еслит такой есть
-	if (m_eSilencerStatus == ALife::eAddonAttachable || m_eSilencerStatus == ALife::eAddonPermanent)
+	if (m_eSilencerStatus == ALife::eAddonAttachable || m_eSilencerStatus == ALife::eAddonPermanent ||
+		!m_bUseEngineAttachments)
 	{
 		if (pSettings->line_exist(section, "silencer_flame_particles"))
 			m_sSilencerFlameParticles = pSettings->r_string(section, "silencer_flame_particles");
@@ -1535,6 +1536,9 @@ bool CWeaponMagazined::Detach(const char* item_section_name, bool b_spawn_item)
 extern int scope_2dtexactive; //crookr
 void CWeaponMagazined::InitAddons()
 {
+	if (!m_bUseEngineAttachments)
+		return;
+
 	if (IsScopeAttached())
 	{
 		shared_str scope_tex_name;
@@ -1634,6 +1638,13 @@ void CWeaponMagazined::LoadScopeKoeffs()
 	if (m_eScopeStatus == ALife::eAddonAttachable
 		&& (!m_modular_attachments || (m_flagsAddOnState & CSE_ALifeItemWeapon::eWeaponAddonScope)))
 	{
+		// During prefetch a script-managed weapon may still have an empty scopes_sect.
+		if (m_scopes.empty() && !IsScopeAttached())
+		{
+			m_scope_koef.Reset();
+			return;
+		}
+
 		LPCSTR sect = GetScopeName().c_str();
         if (!sect)
             Debug.fatal(DEBUG_INFO, "!CWeaponMagazined::LoadScopeKoeffs ERROR: GetScopeName for `%s` returns null, check scope_name in ltx, m_scopes.size() %d, m_cur_scope %d", cNameSect_str(), m_scopes.size(), m_cur_scope);
@@ -2109,7 +2120,8 @@ bool CWeaponMagazined::install_upgrade_impl(LPCSTR section, bool test)
 	}
 	result |= result2;
 
-	if (m_eSilencerStatus == ALife::eAddonAttachable || m_eSilencerStatus == ALife::eAddonPermanent)
+	if (m_eSilencerStatus == ALife::eAddonAttachable || m_eSilencerStatus == ALife::eAddonPermanent ||
+		!m_bUseEngineAttachments)
 	{
 		result |= process_if_exists_set(section, "silencer_flame_particles", &CInifile::r_string,
 		                                m_sSilencerFlameParticles, test);

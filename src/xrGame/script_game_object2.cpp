@@ -81,25 +81,22 @@ bool CScriptGameObject::active_zone_contact(u16 id)
 
 CScriptGameObject* CScriptGameObject::best_weapon()
 {
-	CObjectHandler* object_handler = smart_cast<CAI_Stalker*>(&object());
+	CGameObject& owner = object();
+	CObjectHandler* object_handler = smart_cast<CAI_Stalker*>(&owner);
 	if (!object_handler)
 	{
 		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError,
 		                                "CScriptEntity : cannot access class member best_weapon!");
 		return (0);
 	}
-	else
-	{
-		//Alundaio: extra security
-		CGameObject* game_object = object_handler->best_weapon() ? &object_handler->best_weapon()->object() : NULL;
-		if (!game_object)
-			return (0);
+	CInventoryItem* weapon = object_handler->best_weapon();
+	if (!weapon)
+		return nullptr;
 
-		if (!game_object->H_Parent() || game_object->H_Parent()->ID() != object().ID())
-			return (0);
-		//-Alundaio
-		return (game_object->lua_game_object());
-	}
+	CGameObject& game_object = weapon->object();
+	if (game_object.getDestroy() || game_object.H_Parent() != &owner)
+		return nullptr;
+	return game_object.lua_game_object();
 }
 
 void CScriptGameObject::set_item(MonsterSpace::EObjectAction object_action)
@@ -151,12 +148,21 @@ void CScriptGameObject::play_cycle(LPCSTR anim, bool mix_in)
 	IKinematicsAnimated* sa = smart_cast<IKinematicsAnimated*>(object().Visual());
 	if (sa)
 	{
-		MotionID m = sa->ID_Cycle(anim);
-		if (m) sa->PlayCycle(m, (BOOL)mix_in);
+		// Script requests may be optional. ID_Cycle asserts before a missing motion can be handled.
+		const MotionID m = anim && *anim ? sa->ID_Cycle_Safe(anim) : MotionID();
+		if (m.valid())
+			sa->PlayCycle(m, (BOOL)mix_in);
 		else
 		{
-			ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject : has not cycle %s",
-			                                anim);
+			// A script can retry every update. Limit diagnostics only, never cache a miss.
+			static thread_local u64 next_warning = 0;
+			const u64 now = GetTickCount64();
+			if (now >= next_warning)
+			{
+				next_warning = now + 5000;
+				ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError,
+					"CGameObject::play_cycle: missing cycle '%.256s' on '%.256s'", anim ? anim : "", object().cNameVisual().c_str());
+			}
 		}
 	}
 	else

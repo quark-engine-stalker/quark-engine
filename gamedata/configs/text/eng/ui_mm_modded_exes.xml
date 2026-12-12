@@ -1421,4 +1421,59 @@
 	<string id="ui_mm_modded_exes_sound_sound_distance_step_sound_distance_desc">
 		<text>Hard, arbitrary cut-off for playing footstep sounds. Increase this if you do not enjoy dying to Lurkers/chimera biting your ass right from the edge of the step-audible range. Default: 50m.</text>
 	</string>
+
+	<string id="ui_mm_modded_exes_visual_3d_scopes_interpolation_based_scope_zoom">
+		<text>Use HUD interpolation for zoom transitions (interpolation_based_scope_zoom)</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_interpolation_based_scope_zoom_desc">
+		<text>Determines completion of zoom transitions from the interpolated HUD position. Off by default.</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_x">
+		<text>Reflex sight shader parameter X (reflex_param_x)</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_x_desc">
+		<text>Meaning depends on the installed reflex sight shader. Range: 0 to 1000. Default: 0.</text>
+	</string>
+	<string id="ui_mm_reflex_param_x">
+		<text>Reflex sight shader parameter X</text>
+	</string>
+	<string id="ui_mm_reflex_param_x_desc">
+		<text>Meaning depends on the installed reflex sight shader. Range: 0 to 1000. Default: 0.</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_y">
+		<text>Reflex sight shader parameter Y (reflex_param_y)</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_y_desc">
+		<text>Meaning depends on the installed reflex sight shader. Range: 0 to 1000. Default: 0.</text>
+	</string>
+	<string id="ui_mm_reflex_param_y">
+		<text>Reflex sight shader parameter Y</text>
+	</string>
+	<string id="ui_mm_reflex_param_y_desc">
+		<text>Meaning depends on the installed reflex sight shader. Range: 0 to 1000. Default: 0.</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_z">
+		<text>Reflex sight shader parameter Z (reflex_param_z)</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_z_desc">
+		<text>Meaning depends on the installed reflex sight shader. Range: 0 to 1000. Default: 0.</text>
+	</string>
+	<string id="ui_mm_reflex_param_z">
+		<text>Reflex sight shader parameter Z</text>
+	</string>
+	<string id="ui_mm_reflex_param_z_desc">
+		<text>Meaning depends on the installed reflex sight shader. Range: 0 to 1000. Default: 0.</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_w">
+		<text>Reflex sight shader parameter W (reflex_param_w)</text>
+	</string>
+	<string id="ui_mm_modded_exes_visual_3d_scopes_reflex_param_w_desc">
+		<text>Meaning depends on the installed reflex sight shader. Range: 0 to 1000. Default: 0.</text>
+	</string>
+	<string id="ui_mm_reflex_param_w">
+		<text>Reflex sight shader parameter W</text>
+	</string>
+	<string id="ui_mm_reflex_param_w_desc">
+		<text>Meaning depends on the installed reflex sight shader. Range: 0 to 1000. Default: 0.</text>
+	</string>
 </string_table>

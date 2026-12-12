@@ -47,7 +47,7 @@ public:
 	bool DropItem(CGameObject* pObj, bool just_before_destroy, bool dont_create_shell);
 	void Clear();
 
-	u16 m_last_slot;
+	u16 m_last_slot = NO_ACTIVE_SLOT;
 	IC u16 FirstSlot() const { return KNIFE_SLOT; }
 	IC u16 LastSlot() const { return m_last_slot; } // not "end"
 	IC bool SlotIsPersistent(u16 slot_id) const { return m_slots[slot_id].m_bPersistent; }

@@ -13,7 +13,11 @@
 #include "script_process.h"
 #include "../build_config_defines.h"
 #include "script_storage.h"
+#ifdef XRGAME_EXPORTS
+#include "../xrGame/quark_lua_optimizer.h"
+#endif
 #include "../xrCore/engine_error_logger.h"
+#include "../xrCore/quark_feature_settings.h"
 #include <luabind/detail/pcall.hpp>
 #include <unordered_map>
 #include <set>
@@ -2175,7 +2179,7 @@ void CScriptEngine::unload()
 {
 	invalidate_script_functors();
 	lua_settop(lua(), m_stack_level);
-	m_missing_scripts.clear();
+	clear_missing_scripts();
 }
 
 int CScriptEngine::lua_panic(lua_State* L)
@@ -2614,6 +2618,7 @@ void CScriptEngine::init()
 
 #ifdef XRGAME_EXPORTS
 	load_common_scripts();
+	quark_lua::register_scan_predicates(lua());
 #endif
 	m_stack_level = lua_gettop(lua());
 
@@ -2802,8 +2807,27 @@ void CScriptEngine::restartDebugger				()
 }
 #endif // #if defined(USE_DEBUGGER) && !defined(USE_LUA_STUDIO)
 
+void CScriptEngine::clear_missing_scripts()
+{
+	m_recent_missing = {};
+	m_missing_scripts.clear();
+}
+
 bool CScriptEngine::no_file_exists(LPCSTR file_name)
 {
+	// An undefined global can be read on every loop iteration. Avoid interning
+	// the same name repeatedly. A collision simply goes back to the full set.
+	if (quark_features::lua_optimizer.load(std::memory_order_relaxed) && quark_features::lua_optimizer_allowed())
+	{
+		auto& slot = m_recent_missing[static_cast<unsigned char>(*file_name) % m_recent_missing.size()];
+		if (*slot && std::strcmp(*slot, file_name) == 0)
+			return true;
+		const auto found = m_missing_scripts.find(shared_str(file_name));
+		if (found == m_missing_scripts.end())
+			return false;
+		slot = *found;
+		return true;
+	}
 	return m_missing_scripts.find(shared_str(file_name)) != m_missing_scripts.end();
 }
 
@@ -2811,7 +2835,7 @@ void CScriptEngine::add_no_file(LPCSTR file_name)
 {
 	// Bound the set if a script probes globals with generated names.
 	if (m_missing_scripts.size() >= 4096)
-		m_missing_scripts.clear();
+		clear_missing_scripts();
 	m_missing_scripts.emplace(file_name);
 }
 

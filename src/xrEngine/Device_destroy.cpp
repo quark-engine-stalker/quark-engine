@@ -90,6 +90,14 @@ extern ENGINE_API u32 psCurrentVidMode[];
 
 void CRenderDevice::Reset(bool precache)
 {
+	// A scheduled script may request vid_restart while the window thread
+	// is waiting for this frame job. Never join it or resize its window here.
+	if (IsFrameJobThread())
+	{
+		RequestVideoModeReset();
+		return;
+	}
+
 	// A direct or explicit reset also applies any mode change already queued by
 	// vid_mode. This lets GAMMA's following vid_restart coalesce both requests.
 	m_pendingVideoModeReset.Clear();

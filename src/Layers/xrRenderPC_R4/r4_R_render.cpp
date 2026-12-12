@@ -3,6 +3,8 @@
 #include "../../xrEngine/frame_stats.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../xrRender/FBasicVisual.h"
+#include "../xrRender/FHierrarhyVisual.h"
+#include "../xrRender/SkeletonCustom.h"
 #include "../../xrEngine/customhud.h"
 #include "../../xrEngine/xr_object.h"
 
@@ -347,8 +349,6 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 		if (g_pGameLevel && (phase == PHASE_NORMAL))
 		{
 			g_hud->Render_Last(); // HUD
-			if (g_hud->RenderActiveItemUIQuery())
-				r_dsgraph_render_hud_ui();
 			if (g_hud->RenderCamAttachedUIQuery())
 				r_dsgraph_render_cam_ui();
 		}
@@ -359,8 +359,6 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 		if (g_pGameLevel && (phase == PHASE_NORMAL))
 		{
 			g_hud->Render_Last(); // HUD
-			if (g_hud->RenderActiveItemUIQuery())
-				r_dsgraph_render_hud_ui();
 			if (g_hud->RenderCamAttachedUIQuery())
 				r_dsgraph_render_cam_ui();
 		}
@@ -1004,6 +1002,8 @@ void CRender::render_forward()
 		r_pmask(false, true); // enable priority "1"
 		phase = PHASE_NORMAL;
 		render_main(Device.mFullTransform, false); //
+		if (!upscaler::enabled() && g_pGameLevel && g_hud->RenderActiveItemUIQuery())
+			r_dsgraph_render_hud_ui();
 		//	Igor: we don't want to render old lods on next frame.
 		mapLOD.clear();
 		r_dsgraph_render_graph(1); // normal level, secondary priority
@@ -1047,4 +1047,219 @@ void CRender::RenderToTarget(RRT target)
 	HW.m_pSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)&pBuffer);
 	HW.pContext->CopyResource((*RT)->pSurface, pBuffer);
 	pBuffer->Release();
+}
+
+bool CRenderTarget::PrepareUIIconShaders()
+{
+    if (!ui_icon_shader_checked)
+    {
+        ui_icon_shader_checked = true;
+        if (FS.exist("$game_shaders$", "r3\\ui_icons.s") &&
+            FS.exist("$game_shaders$", "r3\\ui_icons.vs") &&
+            FS.exist("$game_shaders$", "r3\\ui_icons.ps"))
+        {
+            const s32 old_skinning = RImplementation.m_skinning;
+            for (s32 skinning = -1; skinning <= 4; ++skinning)
+            {
+                RImplementation.shader_option_skinning(skinning);
+                s_ui_icons[skinning + 1].create("ui_icons");
+            }
+            RImplementation.shader_option_skinning(old_skinning);
+        }
+        else
+            Msg("! 3D UI icons require the ui_icons shaders from QUARK gamedata");
+    }
+    return s_ui_icons[0]._get() != nullptr;
+}
+
+float CRender::UI3DIconAspect()
+{
+    if (Target->ui_icons_atlas_active)
+        return float(Target->rt_ui_icons->dwHeight) / float(Target->rt_ui_icons->dwWidth);
+    return float(Target->get_height()) / float(_max(1u, Target->get_width()));
+}
+
+bool CRender::GetUI3DIconAtlasInfo(u32& width, u32& height, float& resolution)
+{
+    if (!ps_r4_atlas || !Target->PrepareUIIconShaders() ||
+        !FS.exist("$game_shaders$", "r3\\ui_icons_pp.s") ||
+        !FS.exist("$game_shaders$", "r3\\ui_icons_pp.ps"))
+        return false;
+
+    width = ps_r4_atlas_width;
+    height = ps_r4_atlas_height;
+    resolution = ps_r4_atlas_resolution;
+    return true;
+}
+
+bool CRender::BeginUI3DIconAtlas()
+{
+    auto& target = *Target;
+    if (target.ui_icons_atlas_active || !RCache.get_RT())
+        return false;
+
+    const u32 width = ps_r4_atlas_width;
+    const u32 height = ps_r4_atlas_height;
+    const u32 requested_samples = 1u << ps_r4_atlas_msaa;
+    if (!target.rt_ui_icons || target.rt_ui_icons->dwWidth != width ||
+        target.rt_ui_icons->dwHeight != height || target.ui_icons_atlas_samples != requested_samples)
+    {
+        u32 samples = requested_samples;
+        UINT color_quality = 0, depth_quality = 0;
+        if (samples > 1 &&
+            (FAILED(HW.pDevice->CheckMultisampleQualityLevels(DXGI_FORMAT_R8G8B8A8_UNORM, samples, &color_quality)) ||
+             FAILED(HW.pDevice->CheckMultisampleQualityLevels(DXGI_FORMAT_D24_UNORM_S8_UINT, samples, &depth_quality)) ||
+             !color_quality || !depth_quality))
+            samples = 1;
+
+        target.rt_ui_icons.destroy();
+        target.rt_ui_icons_raw.destroy();
+        target.rt_ui_icons_msaa.destroy();
+        target.rt_ui_icons_atlas_depth.destroy();
+        target.rt_ui_icons.create("$user$ui_3d_icons", width, height, D3DFMT_A8R8G8B8);
+        target.rt_ui_icons_raw.create("$user$ui_3d_icons_raw", width, height, D3DFMT_A8R8G8B8);
+        if (samples > 1)
+            target.rt_ui_icons_msaa.create("$user$ui_3d_icons_msaa", width, height, D3DFMT_A8R8G8B8, samples);
+        target.rt_ui_icons_atlas_depth.create("$user$ui_3d_icons_depth", width, height, D3DFMT_D24S8, samples);
+        target.ui_icons_atlas_samples = requested_samples;
+        if (!target.s_ui_icons_pp)
+            target.s_ui_icons_pp.create("ui_icons_pp");
+    }
+
+    const ref_rt& raw = target.rt_ui_icons_msaa ? target.rt_ui_icons_msaa : target.rt_ui_icons_raw;
+    for (u32 slot = 0; slot < 4; ++slot)
+        target.ui_icons_saved_rt[slot] = RCache.get_RT(slot);
+    target.ui_icons_saved_depth = RCache.get_ZB();
+    target.ui_icons_saved_width = target.get_width();
+    target.ui_icons_saved_height = target.get_height();
+    target.ui_icons_saved_viewport_count = std::size(target.ui_icons_saved_viewports);
+    HW.pContext->RSGetViewports(&target.ui_icons_saved_viewport_count, target.ui_icons_saved_viewports);
+    UINT scissor_count = 1;
+    D3D11_RECT scissor{};
+    HW.pContext->RSGetScissorRects(&scissor_count, &scissor);
+    target.ui_icons_had_scissor = scissor_count != 0;
+    target.ui_icons_saved_scissor.set(scissor.left, scissor.top, scissor.right, scissor.bottom);
+
+    target.u_setrt(raw, nullptr, nullptr, nullptr, target.rt_ui_icons_atlas_depth->pZRT);
+    target.set_viewport_size(HW.pContext, width, height);
+    const float clear_color[4]{};
+    HW.pContext->ClearRenderTargetView(raw->pRT, clear_color);
+    HW.pContext->ClearDepthStencilView(target.rt_ui_icons_atlas_depth->pZRT, D3D_CLEAR_DEPTH, 1.f, 0);
+    target.ui_icons_atlas_active = true;
+    return true;
+}
+
+void CRenderTarget::ResolveUIIconAtlas()
+{
+    u_setrt(rt_ui_icons, nullptr, nullptr, nullptr, nullptr);
+    if (rt_ui_icons_msaa)
+        HW.pContext->ResolveSubresource(rt_ui_icons_raw->pSurface, 0, rt_ui_icons_msaa->pSurface, 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+
+    const float w = float(Device.dwWidth);
+    const float h = float(Device.dwHeight);
+    const u32 color = color_rgba(255, 255, 255, 255);
+    u32 offset;
+    auto* vertices = static_cast<FVF::TL*>(RCache.Vertex.Lock(4, g_combine->vb_stride, offset));
+    vertices[0].set(0.f, h, EPS_S, 1.f, color, 0.f, 1.f);
+    vertices[1].set(0.f, 0.f, EPS_S, 1.f, color, 0.f, 0.f);
+    vertices[2].set(w, h, EPS_S, 1.f, color, 1.f, 1.f);
+    vertices[3].set(w, 0.f, EPS_S, 1.f, color, 1.f, 0.f);
+    RCache.Vertex.Unlock(4, g_combine->vb_stride);
+    RCache.set_Element(s_ui_icons_pp->E[0]);
+    RCache.set_Geometry(g_combine);
+    RCache.Render(D3DPT_TRIANGLELIST, offset, 0, 4, 0, 2);
+}
+
+void CRender::EndUI3DIconAtlas()
+{
+    auto& target = *Target;
+    RCache.set_Scissor();
+    target.ResolveUIIconAtlas();
+    target.u_setrt(target.ui_icons_saved_width, target.ui_icons_saved_height,
+        target.ui_icons_saved_rt[0], target.ui_icons_saved_rt[1], target.ui_icons_saved_rt[2], target.ui_icons_saved_depth);
+    RCache.set_RT(target.ui_icons_saved_rt[3], 3);
+    HW.pContext->RSSetViewports(target.ui_icons_saved_viewport_count, target.ui_icons_saved_viewports);
+    RCache.set_Scissor(target.ui_icons_had_scissor ? &target.ui_icons_saved_scissor : nullptr);
+    target.ui_icons_atlas_active = false;
+}
+
+void CRenderTarget::DrawUIIconMesh(dxRender_Visual* visual, const Fmatrix& transform, u32 color)
+{
+    switch (visual->Type)
+    {
+    case MT_SKELETON_ANIM:
+    case MT_SKELETON_RIGID:
+        static_cast<CKinematics*>(visual)->CalculateBones(TRUE);
+        [[fallthrough]];
+    case MT_HIERRARHY:
+        for (auto* child : static_cast<FHierrarhyVisual*>(visual)->children)
+            DrawUIIconMesh(static_cast<dxRender_Visual*>(child), transform, color);
+        return;
+    default:
+        break;
+    }
+
+    auto* material = visual->shader._get();
+    if (!material || !material->E[0] || material->E[0]->passes.empty() ||
+        visual->skinning < -1 || visual->skinning > 4)
+        return;
+    RCache.set_Shader(s_ui_icons[visual->skinning + 1]);
+    RCache.set_Textures(material->E[0]->passes[0]->T);
+    RCache.set_xform_world(transform);
+    constexpr float byte = 1.f / 255.f;
+    RCache.set_c("ui_icon_color", color_get_R(color) * byte, color_get_G(color) * byte,
+        color_get_B(color) * byte, color_get_A(color) * byte);
+    visual->Render(1.f);
+}
+
+void CRender::DrawUI3DIcon(const xr_vector<UI3DIconModel>& models, u32 color, const Irect* atlas_clip)
+{
+    auto& target = *Target;
+    if (!RCache.get_RT() || !target.PrepareUIIconShaders())
+        return;
+
+    auto* saved_depth = RCache.get_ZB();
+    if (!target.ui_icons_atlas_active)
+    {
+        ID3D11Resource* resource = nullptr;
+        RCache.get_RT()->GetResource(&resource);
+        D3D11_TEXTURE2D_DESC desc{};
+        static_cast<ID3D11Texture2D*>(resource)->GetDesc(&desc);
+        resource->Release();
+
+        if (!target.rt_ui_icons_direct_depth || target.rt_ui_icons_direct_depth->dwWidth != desc.Width ||
+            target.rt_ui_icons_direct_depth->dwHeight != desc.Height || target.ui_icons_direct_samples != desc.SampleDesc.Count)
+        {
+            target.rt_ui_icons_direct_depth.destroy();
+            target.rt_ui_icons_direct_depth.create("$user$ui_3d_icons_direct_depth", desc.Width, desc.Height,
+                D3DFMT_D24S8, desc.SampleDesc.Count);
+            target.ui_icons_direct_samples = desc.SampleDesc.Count;
+        }
+        auto* depth = target.rt_ui_icons_direct_depth->pZRT;
+        RCache.set_ZB(depth);
+        HW.pContext->ClearDepthStencilView(depth, D3D_CLEAR_DEPTH, 1.f, 0);
+    }
+
+    if (atlas_clip)
+    {
+        Irect clip = *atlas_clip;
+        RCache.set_Scissor(&clip);
+    }
+
+    const Fmatrix saved_world = RCache.get_xform_world();
+    const Fmatrix saved_view = RCache.get_xform_view();
+    const Fmatrix saved_project = RCache.get_xform_project();
+    Fmatrix view, project;
+    view.identity();
+    project.build_projection_ortho(UI_3D_ICON_ORTHO_HEIGHT / UI3DIconAspect(), UI_3D_ICON_ORTHO_HEIGHT,
+        UI_3D_ICON_NEAR_PLANE, UI_3D_ICON_FAR_PLANE);
+    RCache.set_xform_view(view);
+    RCache.set_xform_project(project);
+    for (const auto& model : models)
+        target.DrawUIIconMesh(static_cast<dxRender_Visual*>(model.visual), model.transform,
+            target.ui_icons_atlas_active ? 0xffffffffu : color);
+    RCache.set_xform_world(saved_world);
+    RCache.set_xform_view(saved_view);
+    RCache.set_xform_project(saved_project);
+    RCache.set_ZB(saved_depth);
 }

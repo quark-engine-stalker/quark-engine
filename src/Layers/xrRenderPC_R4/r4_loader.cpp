@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../xrRender/dxEnvironmentRender.h"
+#include "../../xrCore/quark_memory_management.h"
 #include "r4.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/fbasicvisual.h"
@@ -248,6 +250,17 @@ void CRender::level_Unload()
 		dxRenderDeviceRender::Instance().Resources->Dump(false);
 		//static int unload_counter = 0;
 		//Msg("The Level Unloaded.======================== %d", ++unload_counter);
+	}
+
+	if (quark_memory::enabled())
+	{
+		CTimer timer;
+		timer.Start();
+		const u32 released = dxEnvironmentRender::TrimWeatherTextures(g_pGamePersistent->Environment(), u32(-1),
+			0, quark_memory::active_weather_idle_ms(system_memory_pressure()));
+		if (released)
+			Msg("* [Quark Memory Management] level unload: released %u unused weather descriptors in %u ms",
+				released, timer.GetElapsed_ms());
 	}
 
 	b_loaded = FALSE;

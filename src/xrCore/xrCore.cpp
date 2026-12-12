@@ -8,6 +8,7 @@
 #include "xrCore.h"
 #include "engine_error_logger.h"
 #include "cpu_placement.h"
+#include "quark_feature_settings.h"
 #include "../xrEngine/engine_version.h"
 
 #pragma comment(lib,"winmm.lib")
@@ -21,6 +22,8 @@
 #include <string>
 
 XRCORE_API xrCore Core;
+XRCORE_API std::atomic_bool quark_features::lua_optimizer{true};
+XRCORE_API std::atomic_bool quark_features::memory_management{true};
 
 namespace CPU
 {

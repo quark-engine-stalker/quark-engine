@@ -233,7 +233,14 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 	CalculateBonesInternal(bForceExact);
 }
 
-void CKinematics::CalculateBonesInternal(BOOL bForceExact, bool on_worker)
+void CKinematics::CalculateScriptAttachmentBones()
+{
+	Device.WaitSceneRendered();
+	UCalc_ExactRequestFrame.store(RDEVICE.dwFrame, std::memory_order_release);
+	CalculateBonesInternal(TRUE, false, true);
+}
+
+void CKinematics::CalculateBonesInternal(BOOL bForceExact, bool on_worker, bool script_attachment)
 {
 	const u32 frame = RDEVICE.dwFrame;
 	const u64 cache_state = UCalc_CacheState.load(std::memory_order_acquire);
@@ -257,7 +264,7 @@ void CKinematics::CalculateBonesInternal(BOOL bForceExact, bool on_worker)
 
 	// The scheduler overlapping the render reads the pose as it is. It must not take a skeleton lock: the main
 	// thread holds one while its IK casts rays against other skeletons, or while it joins this job from a callback.
-	if (RDEVICE.IsFrameJobThread())
+	if (RDEVICE.IsFrameJobThread() && !script_attachment)
 		return;
 
 	// After the per-pass repeats above: ~1000 of them a frame would bury the real work in Tracy.

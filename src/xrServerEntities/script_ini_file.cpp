@@ -11,6 +11,7 @@
 #include "script_engine.h"
 #include "ai_space.h"
 #include "object_factory.h"
+#include "../xrCore/quark_feature_settings.h"
 
 CScriptIniFile::CScriptIniFile(IReader* F, LPCSTR path) :
 	inherited(F, path)
@@ -71,6 +72,12 @@ u32 CScriptIniFile::line_count(LPCSTR S)
 
 LPCSTR CScriptIniFile::r_string(LPCSTR S, LPCSTR L)
 {
+	if (quark_features::lua_optimizer.load(std::memory_order_relaxed) && quark_features::lua_optimizer_allowed())
+	{
+		if (const Item* item = find_item(S, L))
+			return *item->second;
+	}
+
 	THROW3(inherited::section_exist(S), "Cannot find section", S);
 	THROW3(inherited::line_exist(S, L), "Cannot find line", L);
 	return (inherited::r_string(S, L));

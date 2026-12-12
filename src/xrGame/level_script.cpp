@@ -7,6 +7,8 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "quark_lua_optimizer.h"
+#include "spawn_overlays.h"
 #include "level.h"
 #include "actor.h"
 #include "script_game_object.h"
@@ -614,6 +616,12 @@ void show_weapon(bool b)
 bool is_level_present()
 {
 	return (!!g_pGameLevel);
+}
+
+void set_scheduler_flush(bool enabled)
+{
+	if (g_pGameLevel)
+		g_pGameLevel->scheduler_flush.store(enabled, std::memory_order_relaxed);
 }
 
 void add_call(const ::luabind::functor<bool>& condition, const ::luabind::functor<void>& action)
@@ -1552,6 +1560,89 @@ void hud_adj_offs(int off, int idx, float x, float y, float z)
 		g_player_hud->m_adjust_offset[off][idx].set(x, y, z);
 }
 
+// Bone IDs 0-20 use the left-hand skeleton; higher IDs use the right-hand skeleton.
+Fmatrix hands_bone_anim_pos(unsigned bone_id)
+{
+	Fmatrix res;
+	res.identity();
+	if (!g_player_hud) return res;
+
+	IKinematicsAnimated* model = bone_id > 20 ? g_player_hud->m_model : g_player_hud->m_model_2;
+	if (model)
+	{
+		IKinematics* skeleton = model->dcast_PKinematics();
+		if (skeleton && bone_id < skeleton->LL_BoneCount())
+			{
+			Device.WaitSceneRendered();
+			skeleton->Bone_GetAnimPos(res, static_cast<u16>(bone_id), u8(-1), true);
+		}
+	}
+
+	return res;
+}
+
+// 0 = right hand, 1 = left hand
+void set_hand_target_transform(unsigned hand, const Fmatrix& transform)
+{
+	if (!g_player_hud || hand > 1) return;
+	Device.WaitSceneRendered();
+	g_player_hud->m_hand_target[1 - hand] = transform;
+	g_player_hud->m_hand_target_enabled[1 - hand] = true;
+}
+
+// 0 = right hand, 1 = left hand
+void set_hand_target_enabled(unsigned hand, bool state)
+{
+	if (!g_player_hud || hand > 1) return;
+	Device.WaitSceneRendered();
+	g_player_hud->m_hand_target_enabled[1 - hand] = state;
+}
+
+// 0 = right hand, 1 = left hand
+bool get_hand_target_enabled(unsigned hand)
+{
+	if (!g_player_hud || hand > 1) return false;
+	return g_player_hud->m_hand_target_enabled[1 - hand];
+}
+
+// 0 = right hand, 1 = left hand, 2 = both
+void set_arm_ik_enabled(unsigned hand, bool enabled)
+{
+	if (g_player_hud) g_player_hud->set_arm_ik_enabled(hand, enabled);
+}
+
+// 0 = right hand, 1 = left hand
+bool get_arm_ik_enabled(unsigned hand)
+{
+	return g_player_hud && hand < 2 && g_player_hud->m_arm_ik[1 - hand].enabled;
+}
+
+static Fmatrix get_hud_transform()
+{
+	return g_player_hud ? g_player_hud->m_transform_2 : Fidentity;
+}
+
+static void set_hud_offset(int type, int idx, const Fvector& offset)
+{
+	if (!g_player_hud)
+		return;
+
+	Device.WaitSceneRendered();
+	auto* hudItem = g_player_hud->attached_item(0);
+	if (!hudItem)
+		return;
+
+	auto& offsets = hudItem->m_measures.m_hands_offset;
+	if (static_cast<unsigned>(type) < _countof(offsets) &&
+		static_cast<unsigned>(idx) < _countof(offsets[0]))
+		offsets[type][idx].set(offset);
+}
+
+static void set_hud_offset(int type, int idx, float x, float y, float z)
+{
+	set_hud_offset(type, idx, Fvector().set(x, y, z));
+}
+
 #include "Inventory.h"
 #include "Weapon.h"
 
@@ -2372,6 +2463,15 @@ void take_screenshot(LPCSTR path, Fvector2 dimensions, IRender_interface::DxEnco
 
 extern void open_originals_link();
 
+::luabind::object game_level_names()
+{
+	::luabind::object table = ::luabind::newtable(ai().script_engine().lua());
+	int index = 0;
+	for (const shared_str& name : spawn_overlays::level_names())
+		table[++index] = *name;
+	return table;
+}
+
 void CLevel::script_register(lua_State* L)
 {
 	module(L)
@@ -2572,6 +2672,7 @@ void CLevel::script_register(lua_State* L)
 			def("remove_call", ((void (*)(const ::luabind::object&, LPCSTR, LPCSTR))&remove_call)),
 			def("remove_calls_for_object", remove_calls_for_object),
 			def("present", is_level_present),
+			def("scheduler_flush", set_scheduler_flush),
 			def("disable_input", disable_input),
 			def("enable_input", enable_input),
 			def("spawn_phantom", spawn_phantom),
@@ -2643,6 +2744,7 @@ void CLevel::script_register(lua_State* L)
 			def("add_points_str", &add_actor_points_str),
 			def("get_points", &get_actor_points)
 		];
+	quark_lua::register_level_lookup(L);
 	module(L)
 	[
 		class_<CRayPick>("ray_pick")
@@ -2721,6 +2823,15 @@ void CLevel::script_register(lua_State* L)
 		[
 		def("enabled", hud_adj_state),
 		def("set_vector", hud_adj_offs),
+		def("set_hud_offset", (void (*)(int, int, float, float, float))set_hud_offset),
+		def("set_hud_offset", (void (*)(int, int, const Fvector&))set_hud_offset),
+		def("get_hud_transform", get_hud_transform),
+		def("hands_bone_anim_pos", hands_bone_anim_pos),
+		def("set_hand_target_transform", set_hand_target_transform),
+		def("set_hand_target_enabled", set_hand_target_enabled),
+		def("get_hand_target_enabled", get_hand_target_enabled),
+		def("set_arm_ik_enabled", set_arm_ik_enabled),
+		def("get_arm_ik_enabled", get_arm_ik_enabled),
 		def("set_value", hud_adj_value),
 		def("remove_hud_model", remove_hud_model)
 	];
@@ -2775,6 +2886,7 @@ void CLevel::script_register(lua_State* L)
 		.def("timeToString", &xrTime::timeToString),
 		// declarations
 		def("time", get_time),
+		def("level_names", game_level_names),
 		def("get_game_time", get_time_struct),
 		//		def("get_surge_time",	Game::get_surge_time),
 		//		def("get_object_by_name",Game::get_object_by_name),

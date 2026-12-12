@@ -194,6 +194,7 @@
         change_game_news_show_time(CUIWindow* UIWindow, float show_time)
         update_pda_news_from_uiwindow(CUIWindow* UIWindow)
 
+        table level_names() -- Names of installed levels, excluding levels cut by spawn overlays.
         bool motion_exists(string model_path, string motion_name) -- Loads a HUD model temporarily and checks whether it contains a named cycle motion. Caller must ensure the file exists first — game crashes on a missing path.
     }
 
@@ -280,6 +281,17 @@
 		bool GetSnapNoDelay() Get the status of "SnapNoDelay"
 		void SetSnapNoDelay() Enable: progress visual displays progress position instantly. No longer progressively increase/descrease until meeting the new position.
 		void SnapProgressPos() Snap progress visual to current progress position.
+    }
+
+    class CScriptXmlInit {
+        CUI3dStatic Init3dStatic(string path, CUIWindow parent)
+    }
+
+    class CUI3dStatic : CUIStatic {
+        void SetObject(game_object object) // nil clears the object
+        void SetVisual(string model) // mesh path, empty string clears the model
+        void SetRotation(float heading, float pitch, float bank) // radians
+        void SetScale(float scale)
     }
 
     class CUIStatic {
@@ -557,8 +569,7 @@
         float get_pp_effector_length(int id)
         bool check_pp_effector(int id)
 
-        // MT only
-        function scheduler_flush(bool)
+        function scheduler_flush(bool enabled) -- Raises the scheduler batch limit for this level while keeping its time budgets.
     }
 
     // obj:get_physics_shell()
@@ -1189,7 +1200,25 @@
         CamAttached = 2,
     }
 
+    namespace hud_adjust {
+        // Modify the attached item in HUD slot 0. Type 0 is position, type 1 is rotation in radians.
+        function set_hud_offset(number type, number idx, Fvector offset)
+        function set_hud_offset(number type, number idx, float x, float y, float z)
+        function get_hud_transform()
+
+        // Hands IK: hand 0 = right, hand 1 = left, hand 2 = both for set_arm_ik_enabled.
+        function hands_bone_anim_pos(number bone_id)
+        function set_hand_target_transform(number hand, Fmatrix transform)
+        function set_hand_target_enabled(number hand, boolean enabled)
+        function get_hand_target_enabled(number hand)
+        function set_arm_ik_enabled(number hand, boolean enabled)
+        function get_arm_ik_enabled(number hand)
+    }
+
     class ScriptAttachment {
+        function set_visible(boolean visible)
+        function get_visible()
+        function get_scale_val()
         -- Parent
         function set_parent(ScriptAttachment*);
         function set_parent(game_object*);

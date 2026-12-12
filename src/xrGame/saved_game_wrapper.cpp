@@ -108,6 +108,38 @@ public:
 };
 }
 
+namespace
+{
+bool read_spawn_guid(IReader& spawn, xrGUID& guid)
+{
+    scoped_chunk_reader header(spawn.open_chunk(0));
+    if (!header || header->elapsed() < int(sizeof(u32) + sizeof(guid)))
+        return false;
+    header->r_u32();
+    header->r(&guid, sizeof(guid));
+    return true;
+}
+
+IReader* open_pack_with_guid(const xrGUID& guid)
+{
+    FS_FileSet files;
+    FS.file_list(files, "$game_spawn$", FS_ListFiles, "*.spawn");
+    for (const auto& file : files)
+    {
+        if (strchr(file.name.c_str(), '\\'))
+            continue;
+        IReader* reader = FS.r_open("$game_spawn$", file.name.c_str());
+        if (!reader)
+            continue;
+        xrGUID candidate{};
+        if (read_spawn_guid(*reader, candidate) && candidate == guid)
+            return reader;
+        FS.r_close(reader);
+    }
+    return nullptr;
+}
+}
+
 LPCSTR CSavedGameWrapper::saved_game_full_name(LPCSTR saved_game_name, string_path& result)
 {
 	string_path temp;
@@ -258,11 +290,31 @@ void CSavedGameWrapper::load_from_payload(LPCSTR saved_game_name, const void* pa
 		return;
 
 	string_path spawn_file_name;
+	xrGUID spawn_guid{};
 	{
 		scoped_chunk_reader sub_chunk(spawn_chunk->open_chunk(0));
 		if (!sub_chunk)
 			return;
 		sub_chunk->r_stringZ(spawn_file_name, sizeof(spawn_file_name));
+		if (sub_chunk->elapsed() < int(sizeof(spawn_guid)))
+			return;
+		sub_chunk->r(&spawn_guid, sizeof(spawn_guid));
+
+		// Level packs can renumber graph vertices. New saves keep the display metadata here.
+		if (sub_chunk->elapsed() >= 3)
+		{
+			const _LEVEL_ID level = sub_chunk->r_u8();
+			const char* name = static_cast<const char*>(sub_chunk->pointer());
+			if (*name && memchr(name, 0, sub_chunk->elapsed()))
+			{
+				m_game_time = loaded_game_time;
+				m_actor_health = loaded_actor_health;
+				m_level_id = level;
+				m_level_name = name;
+				m_valid = true;
+				return;
+			}
+		}
 	}
 
 	string_path spawn_file_path;
@@ -273,9 +325,9 @@ void CSavedGameWrapper::load_from_payload(LPCSTR saved_game_name, const void* pa
 	shared_str loaded_level_name;
 	const auto resolve_level = [&](const CGameGraph& graph)
 	{
-		const CGameGraph::CVertex* graph_vertex = graph.vertex(object->m_tGraphID);
-		if (!graph_vertex)
+		if (!graph.valid_vertex_id(object->m_tGraphID))
 			return false;
+		const CGameGraph::CVertex* graph_vertex = graph.vertex(object->m_tGraphID);
 
 		loaded_level_id = graph_vertex->level_id();
 		loaded_level_name = graph.header().level(loaded_level_id).name();
@@ -283,7 +335,8 @@ void CSavedGameWrapper::load_from_payload(LPCSTR saved_game_name, const void* pa
 	};
 
 	const bool current_spawn_matches = ai().get_alife() && ai().get_game_graph() &&
-		ai().alife().spawns().get_spawn_name() == spawn_file_name;
+		ai().alife().spawns().get_spawn_name() == spawn_file_name &&
+		ai().alife().spawns().header().guid() == spawn_guid;
 	if (current_spawn_matches)
 	{
 		// Quick-load and an in-game save browser already have this exact graph in
@@ -297,6 +350,14 @@ void CSavedGameWrapper::load_from_payload(LPCSTR saved_game_name, const void* pa
 		scoped_fs_reader spawn(FS.r_open(spawn_file_path));
 		if (!spawn)
 			return;
+
+		xrGUID file_guid{};
+		if (!read_spawn_guid(*spawn.get(), file_guid) || !(file_guid == spawn_guid))
+		{
+			spawn.reset(open_pack_with_guid(spawn_guid));
+			if (!spawn)
+				return;
+		}
 
 		scoped_chunk_reader graph_chunk(spawn->open_chunk(4));
 		if (!graph_chunk)

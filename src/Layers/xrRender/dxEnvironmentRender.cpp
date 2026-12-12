@@ -4,6 +4,7 @@
 #include "dxRenderDeviceRender.h"
 
 #include "../../xrEngine/environment.h"
+#include "../../xrCore/quark_memory_management.h"
 #include "../../Layers/xrRender/ResourceManager.h"
 
 #include "../../xrEngine/xr_efflensflare.h"
@@ -144,6 +145,10 @@ void dxEnvDescriptorMixerRender::lerp(IEnvDescriptorRender* inA, IEnvDescriptorR
 	dxEnvDescriptorRender* pA = (dxEnvDescriptorRender *)inA;
 	dxEnvDescriptorRender* pB = (dxEnvDescriptorRender *)inB;
 
+	pA->EnsureTextures();
+	pB->EnsureTextures();
+	pA->last_used_time = pB->last_used_time = Device.dwTimeContinual;
+
 	sky_r_textures.clear();
 	sky_r_textures.push_back(mk_pair(0, pA->sky_texture));
 	sky_r_textures.push_back(mk_pair(1, pB->sky_texture));
@@ -158,50 +163,101 @@ void dxEnvDescriptorMixerRender::lerp(IEnvDescriptorRender* inA, IEnvDescriptorR
 	clouds_r_textures.push_back(mk_pair(1, pB->clouds_texture));
 }
 
+void dxEnvDescriptorRender::EnsureTextures()
+{
+	if (textures_loaded)
+		return;
+	if (sky_name.size()) sky_texture.create(sky_name.c_str());
+	if (sky_env_name.size()) sky_texture_env.create(sky_env_name.c_str());
+	if (clouds_name.size()) clouds_texture.create(clouds_name.c_str());
+	textures_loaded = true;
+}
+
 void dxEnvDescriptorRender::OnDeviceCreate(CEnvDescriptor& owner)
 {
-	dxEnvDescriptorMixerRender& mixRen = *(dxEnvDescriptorMixerRender*)&*g_pGamePersistent
-	                                                                     ->Environment().CurrentEnv->m_pDescriptorMixer;
+	sky_name = owner.sky_texture_name;
+	sky_env_name = owner.sky_texture_env_name;
+	clouds_name = owner.clouds_texture_name;
+	textures_loaded = false;
+
+	CEnvironment& env = g_pGamePersistent->Environment();
+#ifndef _EDITOR
+	// Bulk creation on load/reset records the names. The mixer resolves the
+	// selected pair, while a script editing CurrentEnv still updates it here.
+	if (quark_memory::enabled() && !env.m_paused && &owner != env.CurrentEnv)
+		return;
+#endif
+
+	EnsureTextures();
+	if (!env.m_paused)
+		return;
+
+	auto& mixRen = static_cast<dxEnvDescriptorMixerRender&>(*env.CurrentEnv->m_pDescriptorMixer);
 
 	if (owner.sky_texture_name.size())
 	{
-		sky_texture.create(owner.sky_texture_name.c_str());
-		if (g_pGamePersistent->Environment().m_paused)
-		{
-			mixRen.sky_r_textures.clear();
-			mixRen.sky_r_textures.push_back(mk_pair(0, sky_texture));
-			mixRen.sky_r_textures.push_back(mk_pair(1, sky_texture));
-		}
+		mixRen.sky_r_textures.clear();
+		mixRen.sky_r_textures.push_back(mk_pair(0, sky_texture));
+		mixRen.sky_r_textures.push_back(mk_pair(1, sky_texture));
 	}
 
 	if (owner.sky_texture_env_name.size())
 	{
-		sky_texture_env.create(owner.sky_texture_env_name.c_str());
-		if (g_pGamePersistent->Environment().m_paused)
-		{
-			mixRen.sky_r_textures_env.clear();
-			mixRen.sky_r_textures_env.push_back(mk_pair(0, sky_texture_env));
-			mixRen.sky_r_textures_env.push_back(mk_pair(1, sky_texture_env));
-		}
+		mixRen.sky_r_textures_env.clear();
+		mixRen.sky_r_textures_env.push_back(mk_pair(0, sky_texture_env));
+		mixRen.sky_r_textures_env.push_back(mk_pair(1, sky_texture_env));
 	}
 
 	if (owner.clouds_texture_name.size())
 	{
-		clouds_texture.create(owner.clouds_texture_name.c_str());
-		if (g_pGamePersistent->Environment().m_paused)
-		{
-			mixRen.clouds_r_textures.clear();
-			mixRen.clouds_r_textures.push_back(mk_pair(0, clouds_texture));
-			mixRen.clouds_r_textures.push_back(mk_pair(1, clouds_texture));
-		}
+		mixRen.clouds_r_textures.clear();
+		mixRen.clouds_r_textures.push_back(mk_pair(0, clouds_texture));
+		mixRen.clouds_r_textures.push_back(mk_pair(1, clouds_texture));
 	}
+}
+
+bool dxEnvDescriptorRender::ReleaseTextures()
+{
+	if (!sky_texture && !sky_texture_env && !clouds_texture)
+		return false;
+	sky_texture.destroy();
+	sky_texture_env.destroy();
+	clouds_texture.destroy();
+	textures_loaded = false;
+	return true;
 }
 
 void dxEnvDescriptorRender::OnDeviceDestroy()
 {
-	sky_texture.destroy();
-	sky_texture_env.destroy();
-	clouds_texture.destroy();
+	ReleaseTextures();
+}
+
+u32 dxEnvironmentRender::TrimWeatherTextures(CEnvironment& env, u32 limit, u32 inactive_idle_ms, u32 active_idle_ms)
+{
+	if (!limit)
+		return 0;
+
+	const u32 now = Device.dwTimeContinual;
+	u32 released = 0;
+	for (const auto* weathers : {&env.WeatherCycles, &env.WeatherFXs})
+	{
+		for (const auto& entry : *weathers)
+		{
+			// Keep recently used frames of the active cycle longer for time jumps.
+			const u32 keep_recent_ms = &entry.second == env.CurrentWeather ? active_idle_ms : inactive_idle_ms;
+			for (const CEnvDescriptor* desc : entry.second)
+			{
+				if (desc == env.Current[0] || desc == env.Current[1] ||
+					(env.bWFX && (desc == env.WFX_end_desc[0] || desc == env.WFX_end_desc[1])))
+					continue;
+				auto& render = static_cast<dxEnvDescriptorRender&>(*desc->m_pDescriptor);
+				if (now - render.last_used_time >= keep_recent_ms &&
+					render.ReleaseTextures() && ++released == limit)
+					return released;
+			}
+		}
+	}
+	return released;
 }
 
 dxEnvironmentRender::dxEnvironmentRender()

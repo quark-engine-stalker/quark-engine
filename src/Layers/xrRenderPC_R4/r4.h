@@ -559,6 +559,7 @@ public:
 	void texture_unload(ID3DBaseTexture* surface); // before the caller releases what texture_load returned
 	ID3DBaseTexture* texture_staged_shared(ID3DBaseTexture* staging); // the GPU copy of the same image, if any
 	ID3DBaseTexture* texture_staged_publish(ID3DBaseTexture* staging, ID3DBaseTexture* target);
+	bool system_memory_pressure();
 	void texture_transcode_stop(); // waits for the background encoder
 	virtual HRESULT shader_compile(
 		LPCSTR name,
@@ -672,6 +673,11 @@ public:
 	// Main
 	virtual void Calculate();
 	virtual void Render();
+	float UI3DIconAspect() override;
+	bool GetUI3DIconAtlasInfo(u32& width, u32& height, float& resolution) override;
+	bool BeginUI3DIconAtlas() override;
+	void EndUI3DIconAtlas() override;
+	void DrawUI3DIcon(const xr_vector<UI3DIconModel>& models, u32 color, const Irect* atlas_clip) override;
 	virtual void Screenshot(ScreenshotMode mode = SM_NORMAL, LPCSTR name = 0);
 	virtual void Screenshot(ScreenshotMode mode, CMemoryWriter& memory_writer);
 	virtual void ScreenshotAsyncBegin();

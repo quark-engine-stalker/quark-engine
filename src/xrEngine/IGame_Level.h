@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "iinputreceiver.h"
 #include "xr_object_list.h"
 #include "../xrcdb/xr_area.h"
@@ -80,6 +82,7 @@ public:
 	CCameraManager& Cameras() { return *m_pCameras; };
 
 	BOOL bReady;
+	std::atomic<bool> scheduler_flush{false};
 
 	CInifile* pLevel;
 public: // deferred sound events

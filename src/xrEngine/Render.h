@@ -25,6 +25,17 @@ struct ENGINE_API FSlideWindowItem;
 
 // Igor
 class IRenderVisual;
+
+constexpr float UI_3D_ICON_ORTHO_HEIGHT = 2.f;
+constexpr float UI_3D_ICON_NEAR_PLANE = 0.01f;
+constexpr float UI_3D_ICON_FAR_PLANE = 100.f;
+constexpr float UI_3D_ICON_DISTANCE = 10.f;
+
+struct UI3DIconModel
+{
+    IRenderVisual* visual;
+    Fmatrix transform;
+};
 class IKinematics;
 class CGameFont;
 //class IRenderDetailModel;
@@ -359,6 +370,11 @@ public:
 	// Main
 	virtual void Calculate() = 0;
 	virtual void Render() = 0;
+	virtual float UI3DIconAspect() { return 1.f; }
+	virtual bool GetUI3DIconAtlasInfo(u32& width, u32& height, float& resolution) { return false; }
+	virtual bool BeginUI3DIconAtlas() { return false; }
+	virtual void EndUI3DIconAtlas() {}
+	virtual void DrawUI3DIcon(const xr_vector<UI3DIconModel>& models, u32 color, const Irect* atlas_clip) {}
 
 	virtual void Screenshot(ScreenshotMode mode = SM_NORMAL, LPCSTR name = 0) = 0;
 	virtual void Screenshot(ScreenshotMode mode, CMemoryWriter& memory_writer) = 0;

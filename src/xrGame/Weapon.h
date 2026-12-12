@@ -419,6 +419,7 @@ public:
 		return m_zoom_params.m_bIsZoomModeNow;
 	};
 	CUIWindow* ZoomTexture();
+	bool IsTextureZoomActive();
 
 	bool ZoomHideCrosshair();
 
@@ -434,10 +435,7 @@ public:
 
 	virtual float CurrentZoomFactor();
 	//ïîêàçûâàåò, ÷òî îðóæèå íàõîäèòñÿ â ñîîñòîÿíèè ïîâîðîòà äëÿ ïðèáëèæåííîãî ïðèöåëèâàíèÿ
-	bool IsRotatingToZoom() const
-	{
-		return (m_zoom_params.m_fZoomRotationFactor < 1.f);
-	}
+	bool IsRotatingToZoom() const;
 
 	virtual u8 GetCurrentHudOffsetIdx();
 
@@ -508,6 +506,7 @@ protected:
 
 	Fmatrix m_Offset;
 	Fvector m_hud_offset[2];
+	bool m_hud_zoom_interpolating = true;
 	Fvector m_hud_aim_rot;
 	// 0-èñïîëüçóåòñÿ áåç ó÷àñòèÿ ðóê, 1-îäíà ðóêà, 2-äâå ðóêè
 	EHandDependence eHandDependence;
@@ -520,6 +519,8 @@ public:
 	Fvector vLoadedFirePointSilencer;
 	bool m_bCanBeLowered;
 	bool m_modular_attachments;
+	bool m_bUseEngineAttachments = true;
+	bool m_scopeUsesSectionList = false;
 
 private:
 	firedeps m_current_firedeps;

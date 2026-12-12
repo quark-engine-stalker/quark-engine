@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MainMenu.h"
+#include "UI3dStatic.h"
 #include "UI/UIDialogWnd.h"
 #include "ui/UIMessageBoxEx.h"
 #include "../xrEngine/xr_IOConsole.h"
@@ -210,6 +211,9 @@ void CMainMenu::Activate(bool bActivate)
 		m_Flags.set(flRestoreCursor, GetUICursor().IsVisible());
 
 		if (!ReloadUI()) return;
+
+		if (Device.imgui().is_mt_panel_shown())
+			Device.imgui().ShowMTPanel(false);
 
 		m_Flags.set(flRestoreConsole, Console->bVisible);
 
@@ -437,6 +441,7 @@ void CMainMenu::OnRender()
 
 	if (!OnRenderPPUI_query())
 	{
+		CUI3dStatic::PrepareAtlas();
 		DoRenderDialogs();
 		UI().RenderFont();
 		draw_wnds_rects();
@@ -457,6 +462,7 @@ void CMainMenu::OnRenderPPUI_main()
 
 	if (OnRenderPPUI_query())
 	{
+		CUI3dStatic::PrepareAtlas();
 		DoRenderDialogs();
 		UI().RenderFont();
 	}

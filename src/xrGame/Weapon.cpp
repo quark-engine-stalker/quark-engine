@@ -784,6 +784,8 @@ void CWeapon::Load(LPCSTR section)
 	m_fZoomRotateModifier = READ_IF_EXISTS(pSettings, r_float, section, "zoom_rotate_modifier", 1);
 	m_zoom_params.m_fBaseZoomFactor = READ_IF_EXISTS(pSettings, r_float, cNameSect(), "scope_zoom_factor", 0);
 	m_modular_attachments = READ_IF_EXISTS(pSettings, r_bool, section, "modular_attachments", false);
+	m_bUseEngineAttachments = READ_IF_EXISTS(pSettings, r_bool, section, "use_engine_attachments", true);
+	m_scopeUsesSectionList = pSettings->line_exist(section, "scopes_sect");
 
 	if (m_eScopeStatus == ALife::eAddonAttachable)
 	{
@@ -799,7 +801,7 @@ void CWeapon::Load(LPCSTR section)
 				m_scopes.push_back(scope);
 			}
 		}
-		else if (pSettings->line_exist(section, "scopes_sect"))
+		else if (m_scopeUsesSectionList)
 		{
 			LPCSTR str = pSettings->r_string(section, "scopes_sect");
 			for (int i = 0, count = _GetItemCount(str); i < count; ++i)
@@ -1933,6 +1935,9 @@ bool CWeapon::SilencerAttachable()
 
 void CWeapon::UpdateHUDAddonsVisibility()
 {
+	if (!m_bUseEngineAttachments)
+		return;
+
 	//actor only
 	if (!GetHUDmode()) return;
 
@@ -1955,7 +1960,8 @@ void CWeapon::UpdateHUDAddonsVisibility()
 	else {
 		if (ScopeAttachable())
 		{
-			HudItemData()->set_bone_visible(wpn_scope, IsScopeAttached());
+			// Section-based scopes can carry their own geometry instead of a baked HUD bone.
+			HudItemData()->set_bone_visible(wpn_scope, IsScopeAttached(), m_scopeUsesSectionList);
 		}
 
 		if (m_eScopeStatus == ALife::eAddonDisabled)
@@ -1991,6 +1997,9 @@ void CWeapon::UpdateHUDAddonsVisibility()
 
 void CWeapon::UpdateAddonsVisibility()
 {
+	if (!m_bUseEngineAttachments)
+		return;
+
 	static shared_str wpn_scope = WPN_SCOPE;
 	static shared_str wpn_silencer = WPN_SILENCER;
 	static shared_str wpn_grenade_launcher = WPN_GRENADE_LAUNCHER;
@@ -2004,7 +2013,7 @@ void CWeapon::UpdateAddonsVisibility()
 	pWeaponVisual->CalculateBones_Invalidate();
 
 	bone_id = pWeaponVisual->LL_BoneID(wpn_scope);
-    if (ScopeAttachable())
+	if (ScopeAttachable() && bone_id != BI_NONE)
 	{
 		if (IsScopeAttached())
 		{
@@ -2072,6 +2081,9 @@ void CWeapon::UpdateAddonsVisibility()
 
 void CWeapon::InitAddons()
 {
+	if (!m_bUseEngineAttachments)
+		return;
+
 	UpdateUIScope();
 }
 
@@ -2088,8 +2100,18 @@ float CWeapon::CurrentZoomFactor()
 	return m_zoom_params.m_fScopeZoomFactor;
 };
 
+bool CWeapon::IsRotatingToZoom() const
+{
+	if (interpolation_based_scope_zoom && g_actor && H_Parent() == g_actor && m_attachable)
+		return m_hud_zoom_interpolating;
+
+	return m_zoom_params.m_fZoomRotationFactor < 1.f;
+}
+
 void CWeapon::OnZoomIn()
 {
+	if (!IsZoomed())
+		m_hud_zoom_interpolating = true;
     //////////
     scope_radius = SDS_Radius(m_zoomtype == 1);
 
@@ -2182,6 +2204,11 @@ void CWeapon::OnZoomOut()
     scope_2dtexactive = 0;
     sens_multiple = 1.0f;
 
+}
+
+bool CWeapon::IsTextureZoomActive()
+{
+	return IsZoomed() && m_UIScope && UseScopeTexture() && !IsRotatingToZoom();
 }
 
 CUIWindow* CWeapon::ZoomTexture()
@@ -2386,7 +2413,7 @@ CInventoryItem* CWeapon::can_kill(CInventory* inventory) const
 	for (; I != E; ++I)
 	{
 		CInventoryItem* inventory_item = smart_cast<CInventoryItem*>(*I);
-		if (!inventory_item)
+		if (!inventory_item || inventory_item->object().getDestroy())
 			continue;
 
 		xr_vector<shared_str>::const_iterator i = std::find(m_ammoTypes.begin(), m_ammoTypes.end(),
@@ -2408,7 +2435,7 @@ const CInventoryItem* CWeapon::can_kill(const xr_vector<const CGameObject*>& ite
 	for (; I != E; ++I)
 	{
 		const CInventoryItem* inventory_item = smart_cast<const CInventoryItem*>(*I);
-		if (!inventory_item)
+		if (!inventory_item || inventory_item->object().getDestroy())
 			continue;
 
 		xr_vector<shared_str>::const_iterator i = std::find(m_ammoTypes.begin(), m_ammoTypes.end(),
@@ -2540,7 +2567,8 @@ void CWeapon::UpdateHudAdditional(Fmatrix& trans)
 		InterpolateOffset(m_hud_aim_rot, curr_aim_rot, factor);
 
 		// Remove pending state before weapon has fully moved to the new position to remove some delay
-		if (curr_offs.similar(m_hud_offset[0], .02f) && curr_rot.similar(m_hud_offset[1], .02f))
+		m_hud_zoom_interpolating = !curr_offs.similar(m_hud_offset[0], .02f);
+		if (!m_hud_zoom_interpolating && curr_rot.similar(m_hud_offset[1], .02f))
 		{
 			if ((idx == 4 || last_idx == 4) && IsPending()) SetPending(FALSE);
 			last_idx = idx;

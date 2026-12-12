@@ -2,6 +2,33 @@
 
 **English** & [Русский](CHANGELOG.ru.md)
 
+VER 1.5.4 [BUG FIXES & PERFORMANCE]
+
+NEW:
+
+- Added QUARK MEMORY MANAGEMENT [BETA] - automatic resource management, freeing unused data during gameplay and cleaning up other garbage when transitioning between locations.
+> The engine monitors game resource usage, takes the amount of available RAM into account, and automatically adjusts the cleanup intensity. When switching locations, QMM determines which models may be needed in the next location and releases unneeded resources from the previous one. During gameplay, it gradually clears cached sounds, weather textures, and other resources that have not been used for a long time.
+> The longer you play, the more frequently you transition between locations, and the greater the variety of resources in your modpack, the greater the potential RAM savings (keep in mind that frequently used data cannot be cleared, and doing so may lead to performance regressions, freezes, or crashes). In tests on vanilla GAMMA 0.9.5.1, RAM usage after transitioning between locations decreased by approximately 32.6% compared to running with QMM disabled. The feature is enabled by default and can be disabled in the QUARK-PANEL settings.
+- Added QUARK LUA OPTIMIZER [BETA] - the engine automatically speeds up script and mod execution by reducing unnecessary computations and game object accesses.
+> When searching for objects in the game world, such as when recalculating anomalies, selecting NPCs for quests, or cleaning up temporary items, the engine skips empty IDs and filters out unsuitable objects in advance. Scripts that frequently query the properties and states of game objects have also been accelerated. The engine takes changes introduced by mods into account and automatically falls back to standard processing wherever optimization could affect script logic (so as not to fuck anything up). In tests on vanilla GAMMA 0.9.5.1, a full anomaly recalculation took 43–49% less time, while temporary item cleanup took 78–81% less time compared to running with Anti Lag enabled. The feature is enabled by default and can be disabled in the QUARK-PANEL settings.
+- Updated the engine's Lua API and gamedata files to support certain mods in accordance with [xray-monolith 2026.11.27](https://github.com/themrdemonized/xray-monolith/releases/tag/2026.11.27)
+- Added support for GAMMA 0.9.5.1 [Disable the Anti Lag mod in MO2, this is required for the engine to function correctly]
+
+FIXES:
+
+- Fixed a race condition when updating 3D interface textures in the HUD
+- Fixed a crash when loading mod configuration files containing long lines
+- Fixed a crash when switching audio output devices in Windows
+- Fixed crashes when using AMD FSR 3.1
+- Fixed memory handling errors when updating shader data that could cause memory corruption and crashes while rendering game objects
+- Fixed a game freeze when restarting the renderer from scripts running in background threads
+- Several other minor fixes
+
+OPTIMIZATION:
+
+- Optimized AMD FSR 3.1, reducing the load on the graphics driver
+- Several other minor improvements
+
 VER 1.5.3 [BUG FIXES]
 
 NEW:

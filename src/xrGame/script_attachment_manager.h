@@ -78,6 +78,7 @@ private:
 	u32 m_anim_end;
 
 	u16 m_type;
+	bool m_visible = true;
 	script_attachment* m_parent_attachment;
 	CGameObject* m_parent_object;
 	bool m_parent_level;
@@ -134,6 +135,9 @@ public:
 	void SetScale(float x, float y, float z);
 	void SetScale(float scale) { SetScale(Fvector().set(scale, scale, scale)); }
 	Fvector GetScale() { return m_attachment_offset[2]; }
+	float GetScaleVal() const;
+	void SetVisible(bool visible);
+	bool GetVisible() const { return m_visible; }
 
 	void SetOrigin(Fvector org) { SetOrigin(org.x, org.y, org.z); }
 	void SetOrigin(float x, float y, float z);
@@ -160,6 +164,7 @@ public:
 
 	void SetScriptUI(LPCSTR ui_func);
 	LPCSTR GetScriptUI() { return m_script_ui_func.c_str(); }
+	bool HasUI() const;
 
 	void RecalcScriptUIOffset();
 

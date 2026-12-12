@@ -21,7 +21,7 @@ public:
 	//	ALIGN(16)	R_constant_array	a_pixel;
 	//	ALIGN(16)	R_constant_array	a_vertex;
 
-	void flush_cache();
+	bool flush_cache();
 public:
 	// fp, non-array versions
 
@@ -114,10 +114,9 @@ public:
 	}
 
 	//
-	ICF void flush()
+	ICF bool flush()
 	{
-		if (m_any_dirty)
-			flush_cache();
+		return !m_any_dirty || flush_cache();
 	}
 
 	ICF void access_direct(R_constant* C, u32 DataSize, void** ppVData, void** ppGData, void** ppPData)

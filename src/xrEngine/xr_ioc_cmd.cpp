@@ -6,6 +6,7 @@
 #include "xr_ioconsole.h"
 #include "xr_ioc_cmd.h"
 #include "../xrCore/engine_error_logger.h"
+#include "../xrCore/quark_feature_settings.h"
 #include "IGame_Persistent.h"
 //#include "fbasicvisual.h"
 #include "cameramanager.h"
@@ -1019,6 +1020,30 @@ public:
 	void Save(IWriter*) override {}
 };
 
+class CCC_QuarkFeature : public IConsole_Command
+{
+	std::atomic_bool& setting;
+public:
+	CCC_QuarkFeature(pcstr name, std::atomic_bool& value) : IConsole_Command(name), setting(value) {}
+
+	void Execute(pcstr args) override
+	{
+		if (!xr_strcmp(args, "on"))
+			setting.store(true, std::memory_order_relaxed);
+		else if (!xr_strcmp(args, "off"))
+			setting.store(false, std::memory_order_relaxed);
+		else
+			InvalidSyntax();
+	}
+
+	void Status(TStatus& status) override
+	{
+		xr_strcpy(status, setting.load(std::memory_order_relaxed) ? "on" : "off");
+	}
+
+	void Info(TInfo& info) override { xr_strcpy(info, "on/off"); }
+};
+
 // QUARK-PANEL, the engine's settings window (mt_panel.cpp): everything else is set up in it
 class CCC_MTPanel : public IConsole_Command
 {
@@ -1434,6 +1459,8 @@ void CCC_Register()
 	CMD1(CCC_MTPanel, "quark_panel");
 	extern int ps_mt_panel_lang;
 	{ static CCC_Integer cmd("quark_panel_lang", &ps_mt_panel_lang, 0, 1); Console->AddHiddenCommand(&cmd); }
+	{ static CCC_QuarkFeature cmd("quark_lua_optimizer", quark_features::lua_optimizer); Console->AddHiddenCommand(&cmd); }
+	{ static CCC_QuarkFeature cmd("quark_memory_management", quark_features::memory_management); Console->AddHiddenCommand(&cmd); }
 	CMD1(CCC_FrameStats, "frame_stats");
 	CMD1(CCC_FrameAB, "frame_ab");
 #ifdef TRACY_ENABLE

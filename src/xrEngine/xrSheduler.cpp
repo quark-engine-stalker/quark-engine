@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include <algorithm>
 #include "xrSheduler.h"
+#include "IGame_Level.h"
 #include "xr_object.h"
 #include "frame_stats.h"
 #include "../xrCore/mt_tasks.h"
@@ -59,6 +60,7 @@ void CSheduler::Initialize()
 	m_current_step_registered = FALSE;
 	m_processing_thread_id = 0;
 	m_frame_open = FALSE;
+	m_flush_batch = false;
 	m_heavy_callbacks_started = 0;
 	m_items_rt_dirty = false;
 	m_items_main_dirty = false;
@@ -619,7 +621,7 @@ void CSheduler::Pop(xr_vector<Item>& queue)
 void CSheduler::ProcessQueue(xr_vector<Item>& queue, LPCSTR queue_name)
 {
 	const u32 frame_time = Device.dwTimeGlobal;
-	const u32 batch_limit = static_cast<u32>(_max(psShedulerBatchSize, 1));
+	const u32 batch_limit = m_flush_batch ? 65536u : static_cast<u32>(_max(psShedulerBatchSize, 1));
 	const u32 heavy_threshold_us = static_cast<u32>(_max(psShedulerHeavyThresholdUs, 500));
 	const u32 max_deferrals = static_cast<u32>(_max(psShedulerMaxDeferrals, 0));
 	const u32 backoff_threshold_us = static_cast<u32>(_max(psShedulerBackoffThresholdUs, 1000));
@@ -880,8 +882,8 @@ void CSheduler::ProcessQueue(xr_vector<Item>& queue, LPCSTR queue_name)
 		const int queue_budget_ms = xr_strcmp(queue_name, "main") == 0 ?
 			_min(psShedulerMaxBudgetMs, psShedulerMainBudgetMs) :
 			_min(psShedulerMaxBudgetMs, psShedulerDeferredBudgetMs);
-		Msg("* Scheduler[%s]: processed=%u, adaptive_defers=%u, pending=%u, budget=%d ms, batch=%d",
-			queue_name, processed, deferred_for_budget, pending, queue_budget_ms, psShedulerBatchSize);
+		Msg("* Scheduler[%s]: processed=%u, adaptive_defers=%u, pending=%u, budget=%d ms, batch=%u",
+			queue_name, processed, deferred_for_budget, pending, queue_budget_ms, batch_limit);
 	}
 }
 
@@ -907,6 +909,8 @@ void CSheduler::UpdateInit()
 	R_ASSERT(Device.Statistic);
 	R_ASSERT(InterlockedCompareExchange(&m_frame_open, TRUE, FALSE) == FALSE);
 
+	// Snapshot on the game thread before either queue runs. The deferred queue only uses this frame copy.
+	m_flush_batch = g_pGameLevel && g_pGameLevel->scheduler_flush.load(std::memory_order_relaxed);
 	InterlockedExchange64(&m_frame_scheduler_cycles, 0);
 	const u64 phase_started = CPU::QPC();
 	InterlockedExchange(&m_heavy_callbacks_started, 0);

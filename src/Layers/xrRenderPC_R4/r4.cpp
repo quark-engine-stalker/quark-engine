@@ -11,6 +11,8 @@
 #include "../xrRender/dxRenderDeviceRender.h"
 #include "../xrRender/dxWallMarkArray.h"
 #include "../xrRender/dxUIShader.h"
+#include "../xrRender/dxEnvironmentRender.h"
+#include "../../xrCore/quark_memory_management.h"
 
 #include "../xrRenderDX10/3DFluid/dx103DFluidManager.h"
 #include "../xrRender/ShaderResourceTraits.h"
@@ -929,12 +931,55 @@ Device.seqParallel.insert	(Device.seqParallel.begin(),
 fastdelegate::FastDelegate0<>(&HOM,&CHOM::MT_RENDER));
 }
 }*/
+static void maintain_system_memory()
+{
+	if (!quark_memory::enabled())
+		return;
+
+	const bool pressure = RImplementation.system_memory_pressure();
+	if (!g_pGamePersistent || !g_loading_events.empty() ||
+		load_screen_renderer.b_registered || Device.dwPrecacheFrame)
+		return;
+
+	const u64 now = GetTickCount64();
+	static u64 next_trim = now + quark_memory::inactive_weather_idle_ms;
+	static u64 next_warm_trim = 0;
+	static bool was_under_pressure = false;
+	if (pressure != was_under_pressure)
+	{
+		next_trim = pressure ? now : now + quark_memory::inactive_weather_idle_ms;
+		next_warm_trim = now;
+		was_under_pressure = pressure;
+	}
+
+	if (pressure && now >= next_warm_trim)
+	{
+		next_warm_trim = now + quark_memory::pressure_poll_interval_ms;
+		dxRenderDeviceRender::Instance().Resources->TrimWarmTextures(Device.dwTimeGlobal, true, true);
+	}
+
+	if (now < next_trim)
+		return;
+
+	// The previous frame jobs have joined and the next render has not borrowed these textures yet.
+	const u32 batch = pressure ? 32 : 8;
+	const u32 released = dxEnvironmentRender::TrimWeatherTextures(g_pGamePersistent->Environment(), batch,
+		pressure ? 0u : quark_memory::inactive_weather_idle_ms, quark_memory::active_weather_idle_ms(pressure));
+	if (pressure && released)
+		Msg("* [Quark Memory Management] pressure: released %u unused weather descriptors", released);
+	if (pressure)
+		next_trim = now + (released == batch ? 250 : quark_memory::pressure_poll_interval_ms);
+	else
+		next_trim = now + (released == batch ? 500 : quark_memory::inactive_weather_idle_ms);
+}
+
 void CRender::OnFrame()
 {
 	PROF_EVENT("CRender::OnFrame()");
 	Models->DeleteQueue();
 	Models->ProcessAsyncFinalization(static_cast<u32>(_max(0, psModelFinalizeBudgetMs)), false);
 	update_video_memory_budget();
+	maintain_system_memory();
 
 	if ((Device.dwFrame % 200) == 0)
 	{

@@ -54,9 +54,8 @@ bool sect_pred(const CInifile::Sect& x, LPCSTR val) noexcept
 //------------------------------------------------------------------------------
 //Тело функций Inifile
 //------------------------------------------------------------------------------
-XRCORE_API BOOL _parse(LPSTR dest, LPCSTR src)
+static BOOL parse_ltx_text(LPSTR dest, LPCSTR src, BOOL bInsideSTR)
 {
-	BOOL bInsideSTR = false;
 	if (src)
 	{
 		while (*src)
@@ -68,7 +67,7 @@ XRCORE_API BOOL _parse(LPSTR dest, LPCSTR src)
 					*dest++ = *src++;
 					continue;
 				}
-				while (*src && isspace(*src))
+				while (*src && isspace((u8)*src))
 				{
 					++src;
 				}
@@ -83,6 +82,25 @@ XRCORE_API BOOL _parse(LPSTR dest, LPCSTR src)
 	}
 	*dest = 0;
 	return bInsideSTR;
+}
+
+XRCORE_API BOOL _parse(LPSTR dest, LPCSTR src)
+{
+	return parse_ltx_text(dest, src, FALSE);
+}
+
+static BOOL append_ltx_text(xr_string& dest, LPCSTR src, BOOL inside_quotes = FALSE)
+{
+	if (!src)
+		return inside_quotes;
+
+	const size_t offset = dest.size();
+	const size_t source_size = strlen(src);
+	dest.resize(offset + source_size + 1);
+	char* appended = dest.data() + offset;
+	inside_quotes = parse_ltx_text(appended, src, inside_quotes);
+	dest.resize(offset + strlen(appended));
+	return inside_quotes;
 }
 
 XRCORE_API void _decorate(LPSTR dest, LPCSTR src)
@@ -370,15 +388,17 @@ void CInifile::insert_item(Sect* tgt, Item& I)
 	tgt->Data.push_back(I);
 }
 
-IC BOOL is_empty_line_now(IReader* F)
+static bool is_empty_line_now(const IReader* reader)
 {
-	char* a0 = (char*)F->pointer() - 4;
-	char* a1 = (char*)(F->pointer()) - 3;
-	char* a2 = (char*)F->pointer() - 2;
-	char* a3 = (char*)(F->pointer()) - 1;
+	return reader->tell() >= 4 && memcmp(static_cast<const char*>(reader->pointer()) - 4, "\r\n\r\n", 4) == 0;
+}
 
-	return (*a0 == 13) && (*a1 == 10) && (*a2 == 13) && (*a3 == 10);
-};
+static void trim_ltx_text(char* text)
+{
+	_TrimLeft(text);
+	if (*text)
+		_TrimRight(text);
+}
 
 // Helper function for efficient single-pass string trimming during read
 static inline void TrimStringInPlace(xr_string& str)
@@ -573,10 +593,10 @@ void CInifile::LTXLoad (
 	const shared_str file_source = ltx_source(currentFileName, origin);
 	const LPCSTR source = *file_source ? *file_source : "";
 	shared_str itemFilename; // one per file: building it per line took a stream split and three string copies
-	MezzStringBuffer str;
-	MezzStringBuffer str2;
+	xr_string line;
+	xr_string str2;
+	xr_string continuation;
 
-	BOOL bInsideSTR = FALSE;
 	BOOL bIsCurrentSectionOverride = FALSE;
 	BOOL bHasLoadedModFiles = FALSE;
 
@@ -593,7 +613,7 @@ void CInifile::LTXLoad (
 		return &It->second;
 	};
 
-	static auto GetParentsSetFromString = [](const char* ParentString, MezzStringBuffer& str2)
+	static auto GetParentsSetFromString = [](const char* ParentString, xr_string& str2)
 	{
 		auto ParentSet = RStringVec();
 
@@ -601,8 +621,7 @@ void CInifile::LTXLoad (
 
 		for (u32 i = 0; i < ItemCount; i++)
 		{
-			_GetItem(ParentString, i, str2, str2.GetSize());
-			ParentSet.insert(ParentSet.end(), str2.GetBuffer());
+			ParentSet.emplace_back(_GetItem(ParentString, i, str2));
 		}
 
 		return ParentSet;
@@ -614,8 +633,8 @@ void CInifile::LTXLoad (
 	{
 		if (!F->eof())
 		{
-			F->r_string(str, str.GetSize());
-			_Trim(str);
+			F->r_string(line);
+			trim_ltx_text(line.data());
 		}
 		else if (!bHasLoadedModFiles && bIsRootFile)
 		{
@@ -707,6 +726,7 @@ void CInifile::LTXLoad (
 
 			continue;
 		}
+		char* str = line.data();
 		xr_string currentLine = str;
 
 		// Parse comment - single pass instead of multiple strchr calls
@@ -744,7 +764,7 @@ void CInifile::LTXLoad (
 			}
 		}
 
-		_Trim(str);
+		trim_ltx_text(str);
 
 		static auto isOverrideSection = [](char* str)
 		{
@@ -763,11 +783,14 @@ void CInifile::LTXLoad (
 
 		if (str[0] && (str[0] == '#') && strstr(str, "#include"))
 		{
-			string_path inc_name;
+			xr_string include_name;
 			R_ASSERT(path && path[0]);
-			if (_GetItem(str, 1, inc_name, '"'))
+			if (_GetItem(str, 1, include_name, '"'))
 			{
 				string_path fn, inc_path, folder;
+				if (strlen(path) + include_name.size() >= sizeof(fn))
+					Debug.fatal(DEBUG_INFO, "LTX include path is too long in %s", source);
+				LPCSTR inc_name = include_name.c_str();
 				strconcat(sizeof(fn), fn, path, inc_name);
 				_splitpath(fn, inc_path, folder, 0, 0);
 				xr_strcat(inc_path, sizeof(inc_path), folder);
@@ -822,12 +845,15 @@ void CInifile::LTXLoad (
 			);
 
 			u32 SectionNameStartPos = 3;
-			xr_string SecName = xr_string(str).substr(SectionNameStartPos, strchr(str, ']') - str - SectionNameStartPos).c_str();
+			char* section_end = strchr(str + SectionNameStartPos, ']');
+			if (!section_end)
+				Debug.fatal(DEBUG_INFO, "Missing closing bracket in LTX section in %s", source);
+			xr_string SecName(str + SectionNameStartPos, section_end);
 			for (auto i = SecName.begin(); i != SecName.end(); ++i)
 			{
 				*i = tolower(*i);
 			}
-			Msg("[DLTX] [%s] Encountered %s, mark section to delete", m_file_name, str.GetBuffer());
+			Msg("[DLTX] [%s] Encountered %s, mark section to delete", m_file_name, str);
 			SectionsToDelete.insert(SecName.c_str());
 
 			continue;
@@ -842,7 +868,10 @@ void CInifile::LTXLoad (
 			);
 
 			u32 SectionNameStartPos = (isModSection(str) ? 2 : 1);
-			xr_string SecName = xr_string(str).substr(SectionNameStartPos, strchr(str, ']') - str - SectionNameStartPos).c_str();
+			char* section_end = strchr(str + SectionNameStartPos, ']');
+			if (!section_end)
+				Debug.fatal(DEBUG_INFO, "Missing closing bracket in LTX section in %s", source);
+			xr_string SecName(str + SectionNameStartPos, section_end);
 			for (auto i = SecName.begin(); i != SecName.end(); ++i)
 			{
 				*i = tolower(*i);
@@ -875,8 +904,6 @@ void CInifile::LTXLoad (
 				CurrentBase->Name = SecName.c_str();
 			}
 
-			R_ASSERT3(strchr(str, ']'), "Bad ini section found: ", str);
-
 			// Handle section inheritance
 			LPCSTR inherited_names = strstr(str, "]:");
 			if (0 != inherited_names)
@@ -908,47 +935,26 @@ void CInifile::LTXLoad (
 			// name = value
 			bool bIsDelete = str[0] == '!';
 
-			MezzStringBuffer value_raw;
-			char* name = (char*)(str + (bIsDelete ? 1 : 0));
-			char* t = strchr(name, '=');
-			if (t)
+			str2.clear();
+			char* name = str + (bIsDelete ? 1 : 0);
+			if (char* value = strchr(name, '='))
 			{
-				*t = 0;
-				_Trim(name);
-				++t;
-				xr_strcpy(value_raw, value_raw.GetSize(), t);
-				bInsideSTR = _parse(str2, value_raw);
-				if (bInsideSTR)
+				*value++ = 0;
+				trim_ltx_text(name);
+				BOOL inside_quotes = append_ltx_text(str2, value);
+				while (inside_quotes)
 				{
-					while (bInsideSTR)
-					{
-						xr_strcat(value_raw, value_raw.GetSize(), "\r\n");
-						MezzStringBuffer str_add_raw;
-						F->r_string(str_add_raw, str_add_raw.GetSize());
-						R_ASSERT2(
-							xr_strlen(value_raw) + xr_strlen(str_add_raw) < value_raw.GetSize(),
-							make_string(
-								"Incorrect inifile format: section[%s], variable[%s]. Odd number of quotes (\") found, but should be even."
-								,
-								(CurrentBase ? CurrentBase->Name.c_str() : (CurrentOverride ? CurrentOverride->Name.c_str() : "unknown")),
-								name
-							)
-						);
-						xr_strcat(value_raw, value_raw.GetSize(), str_add_raw);
-						bInsideSTR = _parse(str2, value_raw);
-						if (bInsideSTR)
-						{
-							if (is_empty_line_now(F))
-								xr_strcat(value_raw, value_raw.GetSize(), "\r\n");
-						}
-					}
+					if (F->eof())
+						Debug.fatal(DEBUG_INFO, "Unterminated quoted LTX value '%s' in %s", name, source);
+					F->r_string(continuation);
+					str2 += "\r\n";
+					inside_quotes = append_ltx_text(str2, continuation.c_str(), inside_quotes);
+					if (inside_quotes && is_empty_line_now(F))
+						str2 += "\r\n";
 				}
 			}
 			else
-			{
-				_Trim(name);
-				str2[0] = 0;
-			}
+				trim_ltx_text(name);
 
 			Item I;
 			I.first = (name[0] ? name : NULL);
@@ -958,7 +964,7 @@ void CInifile::LTXLoad (
 				    Msg("~[DLTX] WARNING: Malformed line %s in file %s, can't get key name, skipping, section data might be altered unexpectedly", currentLine.c_str(), currentFileName);
 				continue;
 			}
-			I.second = bIsDelete ? DLTX_DELETE.c_str() : (str2[0] ? str2.GetBuffer() : NULL);
+			I.second = bIsDelete ? DLTX_DELETE.c_str() : (str2.empty() ? NULL : str2.c_str());
 
 			if (!itemFilename)
 				itemFilename = toLowerCaseCopy(trimCopy(getFilename(std::string(currentFileName)))).c_str();
@@ -1646,42 +1652,39 @@ bool CInifile::DLTX_isOverride(LPCSTR sec, LPCSTR line)
 
 void CInifile::save_as(IWriter& writer, bool bcheck) const
 {
-	string4096 temp, val;
-	for (RootCIt r_it = DATA.begin(); r_it != DATA.end(); ++r_it)
+	xr_string line;
+	xr_string decorated;
+	for (const Sect& section : DATA)
 	{
-		xr_sprintf(temp, sizeof(temp), "[%s]", (*r_it).Name.c_str());
-		writer.w_string(temp);
+		line.assign("[").append(section.Name.c_str()).append("]");
+		writer.w_string(line.c_str());
 		if (bcheck)
 		{
-			xr_sprintf(temp, sizeof(temp), "; %d %d %d", (*r_it).Name._get()->dwCRC,
-			           (*r_it).Name._get()->dwReference.load(std::memory_order_relaxed),
-			           (*r_it).Name._get()->dwLength);
-			writer.w_string(temp);
+			string128 details;
+			xr_sprintf(details, sizeof(details), "; %d %d %d", section.Name._get()->dwCRC,
+			           section.Name._get()->dwReference.load(std::memory_order_relaxed),
+			           section.Name._get()->dwLength);
+			writer.w_string(details);
 		}
 
-		for (const Item& I : (*r_it).Data)
+		for (const Item& item : section.Data)
 		{
-			if (*I.first)
+			if (!*item.first)
+				continue;
+
+			line.assign(8, ' ').append(item.first.c_str());
+			if (item.first.size() < 32)
+				line.append(32 - item.first.size(), ' ');
+			line += " = ";
+			if (*item.second)
 			{
-				if (*I.second)
-				{
-					_decorate(val, *I.second);
-					// only name and value
-					xr_sprintf(temp, sizeof(temp), "%8s%-32s = %-32s", " ", I.first.c_str(), val);
-				}
-				else
-				{
-					// only name
-					xr_sprintf(temp, sizeof(temp), "%8s%-32s = ", " ", I.first.c_str());
-				}
+				// Commas outside quotes can each add one space.
+				decorated.resize(size_t(item.second.size()) * 2 + 1);
+				_decorate(decorated.data(), *item.second);
+				line += decorated.c_str();
 			}
-			else
-			{
-				// no name, so no value
-				temp[0] = 0;
-			}
-			_TrimRight(temp);
-			if (temp[0]) writer.w_string(temp);
+			_TrimRight(line.data());
+			writer.w_string(line.c_str());
 		}
 		writer.w_string(" ");
 	}
@@ -1726,8 +1729,13 @@ BOOL CInifile::section_exist(LPCSTR S) const
 
 BOOL CInifile::line_exist(LPCSTR S, LPCSTR L) const
 {
+	return find_item(S, L) != nullptr;
+}
+
+const CInifile::Item* CInifile::find_item(LPCSTR S, LPCSTR L) const
+{
 	if (!S || !L || !S[0] || !L[0])
-		return FALSE;
+		return nullptr;
 
 	const auto section_it = m_SectionLookup.find(name_view(S));
 	if (section_it != m_SectionLookup.end())
@@ -1743,21 +1751,22 @@ BOOL CInifile::line_exist(LPCSTR S, LPCSTR L) const
 				{
 					const Item& item = section.Data[line_it->second];
 					if (*item.first && xr_strcmp(*item.first, L) == 0)
-						return TRUE;
+						return &item;
 				}
 
 				// Small sections have no line index, and misses are common: search the
 				// section found above instead of looking it up twice more.
 				auto A = std::lower_bound(section.Data.begin(), section.Data.end(), L, item_comparator());
-				return A != section.Data.end() && xr_strcmp(*A->first, L) == 0;
+				return A != section.Data.end() && xr_strcmp(*A->first, L) == 0 ? &*A : nullptr;
 			}
 		}
 	}
 
-	if (!section_exist(S)) return FALSE;
-	Sect& I = r_section(S);
-	auto A = std::lower_bound(I.Data.begin(), I.Data.end(), L, item_comparator());
-	return A != I.Data.end() && xr_strcmp(*A->first, L) == 0;
+	const auto section = std::lower_bound(DATA.begin(), DATA.end(), S, sect_pred);
+	if (section == DATA.end() || xr_strcmp(*section->Name, S) != 0)
+		return nullptr;
+	const auto item = std::lower_bound(section->Data.begin(), section->Data.end(), L, item_comparator());
+	return item != section->Data.end() && xr_strcmp(*item->first, L) == 0 ? &*item : nullptr;
 }
 
 u32 CInifile::line_count(LPCSTR Sname) const
@@ -1856,13 +1865,10 @@ shared_str CInifile::r_string_wb(LPCSTR S, LPCSTR L) const
 
 	if (0 == _base) return shared_str(0);
 
-	string4096 _original;
-	xr_strcpy(_original, sizeof(_original), _base);
-	u32 _len = xr_strlen(_original);
-	if (0 == _len) return shared_str("");
-	if ('"' == _original[_len - 1]) _original[_len - 1] = 0; // skip end
-	if ('"' == _original[0]) return shared_str(&_original[0] + 1); // skip begin
-	return shared_str(_original);
+	xr_string value(_base);
+	if (!value.empty() && value.back() == '"')
+		value.pop_back();
+	return shared_str(value.c_str() + (!value.empty() && value.front() == '"'));
 }
 
 u8 CInifile::r_u8(LPCSTR S, LPCSTR L) const
@@ -2048,9 +2054,9 @@ void CInifile::w_string(LPCSTR S, LPCSTR L, LPCSTR V, LPCSTR comment)
 	R_ASSERT(!m_flags.test(eReadOnly));
 
 	// section
-	string256 sect;
-	_parse(sect, S);
-	_strlwr(sect);
+	xr_string section;
+	append_ltx_text(section, S);
+	char* sect = _strlwr(section.data());
 
 	if (!section_exist(sect))
 	{
@@ -2061,16 +2067,16 @@ void CInifile::w_string(LPCSTR S, LPCSTR L, LPCSTR V, LPCSTR comment)
 	}
 
 	// parse line/value
-	string4096 line;
-	_parse(line, L);
-	string4096 value;
-	_parse(value, V);
+	xr_string line;
+	append_ltx_text(line, L);
+	xr_string value;
+	append_ltx_text(value, V);
 
 	// duplicate & insert
 	Item I;
 	Sect& data = r_section(sect);
-	I.first = (line[0] ? line : 0);
-	I.second = (value[0] ? value : 0);
+	I.first = line.empty() ? nullptr : line.c_str();
+	I.second = value.empty() ? nullptr : value.c_str();
 
 	//#ifdef DEBUG
 	// I.comment = (comment?comment:0);
@@ -2083,7 +2089,7 @@ void CInifile::w_string(LPCSTR S, LPCSTR L, LPCSTR V, LPCSTR comment)
 		if (0 == xr_strcmp(*it->first, *I.first))
 		{
 			BOOL b = m_flags.test(eOverrideNames);
-			R_ASSERT2(b, make_string("name[%s] already exist in section[%s]", line, sect).c_str());
+			R_ASSERT2(b, make_string("name[%s] already exist in section[%s]", line.c_str(), sect).c_str());
 			it->second = I.second;
 			it->filename = I.filename;
 		}

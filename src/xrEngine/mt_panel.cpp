@@ -8,8 +8,8 @@
 #include "xr_ioc_cmd.h"
 #include "igame_level.h"
 #include "../Include/xrRender/RenderDeviceRender.h"
-#include "frame_stats.h"
 #include "mods_info.h"
+#include "../xrCore/quark_feature_settings.h"
 
 // QUARK-PANEL (console quark_panel), the engine's settings for players: what the engine runs in parallel, what each task
 // and thread costs, the console switch of every task, the experimental switches of serial work on the main thread that
@@ -298,27 +298,19 @@ struct latency_mode
 
 const latency_mode latency_modes[] = {
 	{"off", "OFF", u8"ВЫКЛ",
-		"As in the original game: the driver queues up to 3 frames. When the video card is the limit, the input waits "
-		"for all of them: 47 ms at 1080p on the test PC.",
-		u8"Как в оригинальной игре: драйвер копит в очереди до 3 кадров. Когда упор в видеокарту, ввод ждёт их все: "
-		u8"47 мс в 1080p на тестовом ПК."},
+		"Low latency mode is off.",
+		u8"Режим низкой задержки отключён."},
 	{"on", "ON", u8"ВКЛ",
-		"The engine limits the render queue to one frame. It waits for the GPU or the engine's FPS limit before "
-		"reading input. With VSync, the short queue and the early FPS limit still apply.",
-		u8"Движок ограничивает очередь рендера одним кадром. Он ждёт видеокарту или лимит FPS перед чтением "
-		u8"ввода. С VSync действуют короткая очередь и раннее ожидание лимита FPS."},
+		"Engine-level low-latency implementation. Reduces latency slightly less effectively than Reflex, but without any FPS loss. ",
+		u8"Движковая реализация низкой задержки. Снижает задержку чуть хуже чем Reflex, но без потери FPS. "},
 	{"reflex", "NVIDIA REFLEX", "NVIDIA REFLEX",
-		"Low latency by the NVIDIA driver (Reflex Low Latency): 16.5 ms on the test PC, but the driver leaves the video "
-		"card idle about 1 ms a frame, up to -10 % FPS at a high frame rate. Needs a GeForce GTX 900 or newer and a recent "
-		"driver. The frame limit is then kept by the driver.",
-		u8"Низкая задержка от драйвера NVIDIA (Reflex Low Latency): 16.5 мс на тестовом ПК, но драйвер оставляет "
-		u8"видеокарту простаивать около 1 мс за кадр, при высоком FPS до -10 %. Нужна GeForce GTX 900 или новее и свежий "
-		u8"драйвер. Ограничение FPS тогда держит драйвер."},
+		"The NVIDIA driver times the start of each frame so the game reads your input closer to rendering. "
+		"If you set an FPS cap, the driver applies it.",
+		u8"Драйвер NVIDIA выбирает момент начала кадра, чтобы игра считывала нажатия и движения мыши ближе к отрисовке. "
+		u8"Если задан лимит FPS, его соблюдает драйвер."},
 	{"reflex_boost", "REFLEX + BOOST", "REFLEX + BOOST",
-		"NVIDIA Reflex, and the driver keeps the clocks of the video card up even when the processor is the limit: a "
-		"little less latency there, more power and heat.",
-		u8"NVIDIA Reflex, и драйвер держит частоты видеокарты высокими, даже когда упор в процессор: там чуть меньше "
-		u8"задержка, но больше потребление и нагрев."},
+		"Same as Reflex, except Boost tells the driver to maintain high GPU clock speeds even under light load.",
+		u8"Тоже самое что и Reflex, только Boost просит драйвер держать высокую частоту видеокарты даже при небольшой нагрузке. "},
 };
 constexpr u32 latency_mode_count = sizeof(latency_modes) / sizeof(latency_modes[0]);
 
@@ -430,14 +422,12 @@ const char* tab_help()
 			u8"ближе всего к вершине стека, ванильные скрипты и функции движка, которые он вызывает, считаются его. "
 			u8"Наведите на столбец или строку, чтобы прочитать, что они значат.");
 	case tab_latency:
-		return L("Latency: from the start of a frame, when the game reads the mouse and the keyboard, to the moment the "
-			"video card has finished it. The mouse and the monitor add their own part. Measured while this tab is open, "
-			"once a second, per mode: switch the modes to compare them. A new frame limit or VSync starts the measuring "
-			"anew. Hover a mode to read what it does.",
-			u8"Задержка: от начала кадра, когда игра читает мышь и клавиатуру, до момента, когда видеокарта его закончила. "
-			u8"Мышь и монитор добавляют свою часть. Измеряется, пока открыта эта вкладка, раз в секунду, для каждого "
-			u8"режима отдельно: переключайте режимы, чтобы сравнить. Новое ограничение FPS или VSync начинает замеры заново. "
-			u8"Наведите на режим, чтобы прочитать, что он делает.");
+		return L("Latency is estimated from the start of a frame, just before input, to a GPU marker submitted before "
+			"Present. This leaves out mouse latency and the time from GPU completion to display. Compare modes in "
+			"the same scene and with the same graphics settings.",
+			u8"Задержка оценивается от начала кадра перед вводом до отметки GPU, отправленной перед Present. Задержка "
+			u8"мыши и время от конца рендера до вывода на экран за пределами замера. Сравнивайте режимы в той же сцене "
+			u8"с теми же настройками графики.");
 	case tab_upscaler:
 		return L("A new choice works from the next frame. Only the first choice of DLSS in a game session loads the library "
 			"of NVIDIA, about 2 seconds. Hover a button to read what it does.",
@@ -683,7 +673,7 @@ ImVec2 restore_pos, restore_size;
 // Languages, RESET, full screen and X in the top right corner of the window
 void corner(ide& owner)
 {
-	static float hover[5] = {};
+	static float hover[6] = {};
 	ImDrawList* draw = ImGui::GetWindowDrawList();
 	const ImVec2 win = ImGui::GetWindowPos(), win_size = ImGui::GetWindowSize();
 	const float side = corner_side, top = win.y + 4.f, middle = top + side * 0.5f, text_h = ImGui::GetTextLineHeight();
@@ -758,6 +748,12 @@ void corner(ide& owner)
 			draw->AddLine(ImVec2(x + 8.f, top + side - 6.f), ImVec2(x + button_w - 8.f, top + side - 6.f),
 				ImGui::GetColorU32(accent), 2.f);
 	}
+	const char* const settings = L("SETTINGS", u8"НАСТРОЙКИ");
+	const float settings_width = ImGui::CalcTextSize(settings).x + 20.f;
+	x -= settings_width + 4.f;
+	if (corner_button("settings", ImRect(x, top, x + settings_width, top + side), hover[5]))
+		owner.ShowQuarkSettings();
+	draw->AddText(ImVec2(x + 10.f, middle - text_h * 0.5f), ghost_ink(hover[5]), settings);
 	ImGui::PopClipRect();
 }
 
@@ -986,70 +982,53 @@ void section(const char* name)
 	ImGui::Dummy(ImVec2(content_width, height));
 }
 
-// Why the chosen mode measures no less latency than OFF, from what the game does in this scene now; nullptr when it
-// does lower it. A mode removes the frames the video card keeps queued; where none queue there is nothing to remove.
+constexpr u32 latency_comparison_seconds = 15;
+
 const char* latency_hint(const IRenderDeviceRender::latency_report& report, u32 chosen)
 {
-	static string1024 text;
-	static bool shown = false;
-	const float ms = report.ms[chosen], off_ms = report.ms[0], fps = report.fps[chosen];
-	if (!chosen || report.reflex_missing || ms <= 0.f || off_ms <= 0.f || fps <= 0.f)
-		return shown = false, nullptr;
-	// on under 10 % less than OFF, off over 15 %: the numbers wander by several percent from second to second
-	shown = ms > off_ms * (shown ? 0.85f : 0.9f);
-	if (!shown)
+	if (!chosen || report.reflex_missing || !report.current_sample)
 		return nullptr;
-	const float frame = 1000.f / fps;
-	const float present = frame_stage_ms(fsRenderPresent);
-	if (ps_framelimiter > 0 && fps >= 0.95f * float(ps_framelimiter))
-		xr_sprintf(text, L("FPS is at the frame limit (%d): the video card queues no frames even in OFF, there is nothing "
-			"for the mode to remove.",
-			u8"FPS упирается в ограничение (%d): видеокарта не копит кадры даже в ВЫКЛ, режиму нечего убирать."),
-			ps_framelimiter);
-	// the main thread hardly waits for the video card: in the Bar 11 % of the frame at the processor limit (Present
-	// itself costs time), 40 % and more in every mode at the video card limit
-	else if (present + report.wait_ms < 0.2f * frame)
-		xr_sprintf(text, L("The processor is the limit: the video card waits for every frame, no frames queue even in OFF, "
-			"there is nothing to remove. The latency here is the frame itself (%.1f ms with %.1f ms a frame): only a "
-			"higher FPS lowers it.",
-			u8"Упор в процессор: видеокарта ждёт каждый кадр, очереди кадров нет даже в ВЫКЛ, убирать нечего. Задержка "
-			u8"здесь - это сам кадр (%.1f мс при %.1f мс на кадр): снизить её может только больше FPS."), ms, frame);
-	else if (psDeviceFlags.test(rsVSync))
-		xr_strcpy(text, L("VSync: finished frames wait for the refresh of the monitor and this wait is part of the latency; "
-			"with VSync ON keeps only the queue of 1 frame. The least latency is without VSync, with NVIDIA REFLEX and a "
-			"frame limit a little below the refresh rate.",
-			u8"VSync: готовые кадры ждут обновления монитора, и это ожидание входит в задержку; с VSync режим ВКЛ "
-			u8"оставляет только очередь в 1 кадр. Меньше всего задержка без VSync, с NVIDIA REFLEX и ограничением FPS "
-			u8"чуть ниже частоты монитора."));
-	else if (ms < off_ms * 0.95f) // at the video card limit a smaller drop is the mode's own cost (Reflex leaves the card idle)
+	const auto& off = report.modes[0];
+	const auto& active = report.modes[chosen];
+	if (!active.same_view)
+		return L("Hold the camera steady for a comparison sample.",
+			u8"Для сравнения дождитесь замера с неподвижной камерой.");
+	if (off.ms <= 0.f || off.age_seconds >= latency_comparison_seconds || !off.same_view)
+		return L("Switch to OFF until a reading appears, then switch back in the same scene to compare.",
+			u8"Для сравнения включите «ВЫКЛ», дождитесь замера и вернитесь к этому режиму в той же сцене.");
+
+	// Ignore small differences in CPU observation of fence completion.
+	if (off.ms - active.ms >= _max(0.5f, off.ms * 0.05f))
 		return nullptr;
-	else
-	{
-		xr_strcpy(text, L("The video card is the limit, so the mode should lower the latency. OFF may have been measured in "
-			"another place: switch to it here for a few seconds and back. Also check the frame limit and the low latency "
-			"mode in the video driver's settings.",
-			u8"Упор в видеокарту, режим должен снижать задержку. ВЫКЛ мог быть измерен в другом месте: включите его здесь "
-			u8"на пару секунд и вернитесь. Проверьте и ограничение FPS и режим низкой задержки в настройках драйвера."));
-		if (GetModuleHandleW(L"RTSSHooks64.dll"))
-			xr_strcat(text, L(" RivaTuner (RTSS) runs in the game: its frame limit and its own Reflex markers hold frames "
-				"themselves.",
-				u8" В игре работает RivaTuner (RTSS): его ограничение FPS и свои маркеры Reflex сами держат кадры."));
-	}
-	return text;
+	if (off.gpu_pending < 0.1f)
+		return L("In OFF, previous GPU frames were almost always finished by the time input was read. There was little "
+			"room to reduce latency by shortening this queue.",
+			u8"В замере «ВЫКЛ» предыдущие кадры почти всегда были готовы к чтению ввода. Сокращение очереди здесь "
+			u8"может сэкономить мало времени.");
+	if (active.gpu_pending + 0.1f < off.gpu_pending)
+		return L("Fewer prior frames were in flight at input. The measured latency also includes the time to update and "
+			"render the current frame. The two samples show no clear reduction in the total.",
+			u8"К началу ввода в работе оставалось меньше кадров. В замер задержки также входит время обновления и "
+			u8"рендера текущего кадра. Заметного снижения по двум замерам не видно.");
+	return L("The number of prior frames in flight at input did not noticeably decrease in this comparison.",
+		u8"В этом сравнении число незавершённых кадров к началу ввода заметно не сократилось.");
 }
 
 const char* latency_tab()
 {
 	const char* help = nullptr;
-	const bool in_level = g_pGameLevel && g_pGameLevel->bReady && !IsMainMenuActive();
+	const bool in_level = g_pGameLevel && g_pGameLevel->bReady && Device.b_is_Active && !Device.dwPrecacheFrame &&
+		!Device.Paused() && !IsMainMenuActive() && g_loading_events.empty();
 	IRenderDeviceRender::latency_report report;
 	Device.m_pRender->LatencyReport(report, in_level);
 	const u32 chosen = _min(report.mode, latency_mode_count - 1);
-	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + content_width);
+	const float width = _max(1.f, _min(content_width,
+		ImGui::GetCurrentWindowRead()->ClipRect.Max.x - ImGui::GetCursorScreenPos().x));
+	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
 
 	section(L("LOW LATENCY", u8"НИЗКАЯ ЗАДЕРЖКА"));
 	const char* recommended = L("ON [RECOMMENDED]", u8"ВКЛ [РЕКОМЕНДУЕТСЯ]");
-	const float button_width = content_width / latency_mode_count;
+	const float button_width = width / latency_mode_count;
 	const float extra_width = _max(0.f, ImGui::CalcTextSize(recommended).x + 2.f * ImGui::GetStyle().FramePadding.x - button_width);
 	const float widths[] = {button_width - extra_width, button_width + extra_width, button_width, button_width};
 	for (u32 mode = 0; mode < latency_mode_count; ++mode)
@@ -1068,13 +1047,12 @@ const char* latency_tab()
 			help = L(m.help_en, m.help_ru);
 	}
 	if (report.reflex_missing)
-		ImGui::TextColored(accent, "%s", L("NVIDIA Reflex is not available on this system (not an NVIDIA video card or an old "
-			"driver): the mode works as OFF.",
-			u8"NVIDIA Reflex недоступен на этой системе (видеокарта не NVIDIA или старый драйвер): режим работает как ВЫКЛ."));
+		ImGui::TextColored(accent, "%s", L("The driver did not enable NVIDIA Reflex. The engine is using OFF scheduling.",
+			u8"Драйвер не активировал NVIDIA Reflex. Движок планирует кадры как в режиме «ВЫКЛ»."));
 	ImGui::Spacing();
 
 	section(L("FRAME LIMIT", u8"ОГРАНИЧЕНИЕ FPS"));
-	ImGui::SetNextItemWidth(content_width);
+	ImGui::SetNextItemWidth(width);
 	ImGui::SliderInt("##frame_limit", &ps_framelimiter, 0, 500, ps_framelimiter ? "%d FPS" : L("no limit", u8"без ограничения"),
 		ImGuiSliderFlags_AlwaysClamp);
 	if (ImGui::IsItemHovered())
@@ -1085,54 +1063,73 @@ const char* latency_tab()
 	ImGui::Spacing();
 
 	section(L("MEASURED", u8"ИЗМЕРЕНИЯ"));
-	if (report.cannot_measure)
-		ImGui::TextDisabled("%s", L("This system cannot measure the latency: it needs Windows 10 or newer.",
-			u8"Эта система не умеет измерять задержку: нужна Windows 10 или новее."));
+	if (!in_level)
+		ImGui::TextDisabled("%s", L("Measurements resume during active gameplay.",
+			u8"Замеры возобновятся во время активной игры."));
+	else if (report.cannot_measure)
+		ImGui::TextDisabled("%s", L("GPU completion measurements are unavailable on this device.",
+			u8"На этом устройстве замер завершения кадров GPU недоступен."));
 	else
 	{
-		if (!in_level)
-			ImGui::TextDisabled("%s", L("Measured in a level only: the main menu has its own frame limit.",
-				u8"Измеряется только на уровне: у главного меню свой предел FPS."));
+		const auto& active = report.modes[chosen];
 		const float y = ImGui::GetCursorPosY();
 		string32 value;
-		xr_sprintf(value, "%.1f", report.ms[chosen]);
-		metric(y, L("LATENCY", u8"ЗАДЕРЖКА"), report.ms[chosen] > 0.f ? value : nullptr, L("ms", u8"мс"),
-			L("Of the mode in use, the last second", u8"Текущего режима, за последнюю секунду"), true);
-		xr_sprintf(value, "%.0f", report.fps[chosen]);
-		metric(y, "FPS", report.ms[chosen] > 0.f ? value : nullptr, "",
+		xr_sprintf(value, "%.1f", active.ms);
+		metric(y, L("INPUT TO GPU", u8"ОТ ВВОДА ДО GPU"), report.current_sample ? value : nullptr, L("ms", u8"мс"),
+			L("Average from the start of input to GPU render completion.", u8"Среднее время от начала ввода до конца рендера на GPU."), true);
+		xr_sprintf(value, "%.0f", active.fps);
+		metric(y, "FPS", report.current_sample ? value : nullptr, "",
 			L("Frames the video card finished a second in this mode", u8"Кадров в секунду, законченных видеокартой в этом режиме"),
 			false);
 
-		if (ImGui::BeginTable("latency", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH))
+		xr_sprintf(value, "%d", report.gpu_pending);
+		metric(ImGui::GetCursorPosY(), L("GPU FRAMES IN FLIGHT", u8"НЕЗАВЕРШЁННЫЕ КАДРЫ GPU"),
+			report.gpu_pending >= 0 ? value : nullptr, "",
+			L("Prior frames queued or still rendering at the latest input boundary. Finished frames waiting for display "
+				"are outside this count.",
+				u8"Предыдущие кадры в очереди или в обработке на GPU к началу чтения ввода. Готовые кадры, ожидающие "
+				u8"вывода на экран, за пределами этого счётчика."),
+			true);
+
+		if (ImGui::BeginTable("latency", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH, ImVec2(width, 0.f)))
 		{
 			ImGui::TableSetupColumn(L("MODE", u8"РЕЖИМ"), ImGuiTableColumnFlags_WidthStretch);
-			fixed_column(L("LATENCY", u8"ЗАДЕРЖКА"), 150.f);
-			fixed_column("FPS", 100.f);
-			fixed_column(L("VS OFF", u8"РАЗНИЦА С ВЫКЛ"), 250.f);
+			fixed_column(L("LATENCY", u8"ЗАДЕРЖКА"), 130.f);
+			fixed_column("FPS", 68.f);
+			fixed_column(L("AVG IN FLIGHT", u8"СР. КАДРОВ GPU"), 140.f);
+			fixed_column(L("VS OFF", u8"РАЗНИЦА С ВЫКЛ"), 195.f);
 			ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-			for (int column = 0; column < 4; ++column)
+			for (int column = 0; column < 5; ++column)
 				column_name(column);
-			const float off_ms = report.ms[0];
+			const auto& off = report.modes[0];
 			for (u32 mode = 0; mode < latency_mode_count; ++mode)
 			{
-				const float ms = report.ms[mode];
+				const auto& sample = report.modes[mode];
+				const bool available = sample.ms > 0.f && (mode != chosen || report.current_sample);
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);
 				ImGui::PushStyleColor(ImGuiCol_Text, mode == chosen ? ink : muted);
 				ImGui::TextUnformatted(L(latency_modes[mode].name_en, latency_modes[mode].name_ru));
 				ImGui::TableSetColumnIndex(1);
-				if (ms > 0.f)
-					ImGui::Text("%5.1f %s", ms, L("ms", u8"мс"));
+				if (available)
+					ImGui::Text("%5.1f %s", sample.ms, L("ms", u8"мс"));
 				else
-					ImGui::TextUnformatted(L("not measured", u8"не измерен"));
+					ImGui::TextUnformatted("...");
+				if (available && ImGui::IsItemHovered())
+					ImGui::SetTooltip(L("Sample ended %u s ago.", u8"Замер завершён %u с назад."), sample.age_seconds);
 				ImGui::TableSetColumnIndex(2);
-				if (ms > 0.f)
-					ImGui::Text("%4.0f", report.fps[mode]);
+				if (available)
+					ImGui::Text("%4.0f", sample.fps);
 				ImGui::TableSetColumnIndex(3);
-				if (mode && ms > 0.f && off_ms > 0.f)
+				if (available)
+					ImGui::Text("%4.1f", sample.gpu_pending);
+				ImGui::TableSetColumnIndex(4);
+				if (mode && available && off.ms > 0.f && off.age_seconds < latency_comparison_seconds &&
+					sample.age_seconds < latency_comparison_seconds && off.same_view && sample.same_view &&
+					(mode < 2 || !report.reflex_missing))
 				{
 					// what rounds to zero is shown as +0, not -0
-					const float diff = ms - off_ms, share = diff * 100.f / off_ms;
+					const float diff = sample.ms - off.ms, share = diff * 100.f / off.ms;
 					ImGui::Text("%+5.1f %s (%+.0f%%)", fabsf(diff) < 0.05f ? 0.f : diff, L("ms", u8"мс"),
 						fabsf(share) < 0.5f ? 0.f : share);
 				}
@@ -1140,12 +1137,16 @@ const char* latency_tab()
 			}
 			ImGui::EndTable();
 		}
-		// under the table: when it comes and goes nothing moves
-		if (const char* why = in_level ? latency_hint(report, chosen) : nullptr)
+		if (const char* why = latency_hint(report, chosen))
 		{
 			ImGui::Spacing();
-			ImGui::TextColored(accent, "%s %s", L("Why the latency does not drop:", u8"Почему задержка не падает:"), why);
+			ImGui::TextColored(accent, "%s", why);
 		}
+		if (chosen == 1 && psDeviceFlags.test(rsVSync))
+			ImGui::TextDisabled("%s", L("VSync is on. ON still requests the DirectX queue limit. Adaptive Present pacing "
+				"before input is disabled.",
+				u8"VSync включена. Режим «ВКЛ» по-прежнему запрашивает лимит очереди DirectX. Перенос ожидания из "
+				u8"Present на время до ввода отключён."));
 	}
 	ImGui::PopTextWrapPos();
 	return help;
@@ -1529,6 +1530,33 @@ void ide::DrawSettings()
 					u8"Клавиша или комбинация зарезервирована. Выберите другую.");
 			ImGui::TextWrapped("%s", help);
 		}
+		ImGui::Spacing();
+		ImGui::Separator();
+		const auto feature_checkbox = [](const char* label, std::atomic_bool& setting, bool allowed, const char* help)
+		{
+			bool value = allowed && setting.load(std::memory_order_relaxed);
+			ImGui::BeginDisabled(!allowed);
+			if (ImGui::Checkbox(label, &value))
+			{
+				setting.store(value, std::memory_order_relaxed);
+				Console->Execute("cfg_save");
+			}
+			const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+			ImGui::EndDisabled();
+			if (hovered)
+				ImGui::SetTooltip("%s", allowed ? help :
+					L("Disabled by a launch option.", u8"Отключено параметром запуска."));
+			ImGui::SameLine();
+			ImGui::TextUnformatted(value ? L("ON", u8"ВКЛ") : L("OFF", u8"ОТКЛ"));
+		};
+		feature_checkbox("QUARK LUA OPTIMIZER [BETA]", quark_features::lua_optimizer,
+			quark_features::lua_optimizer_allowed(),
+			L("Speeds up supported Lua calls and object scans during play.",
+				u8"Ускоряет поддерживаемые вызовы Lua и перебор объектов во время игры."));
+		feature_checkbox("QUARK MEMORY MANAGEMENT [BETA]", quark_features::memory_management,
+			quark_features::memory_management_allowed(),
+			L("Frees unused world models between levels. Trims idle weather textures and cached sounds during play.\nWeather texture loading follows this setting the next time textures are created.",
+				u8"При смене локации освобождает ненужные модели. Во время игры очищает кэш звуков и текстур погоды.\nНастройка загрузки погодных текстур применяется при их следующем создании."));
 	}
 	ImGui::End();
 	ImGui::PopFont();

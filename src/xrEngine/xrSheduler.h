@@ -65,6 +65,7 @@ private:
 	volatile LONG m_current_step_registered;
 	volatile LONG m_processing_thread_id;
 	volatile LONG m_frame_open;
+	bool m_flush_batch;
 	volatile LONG m_heavy_callbacks_started;
 	bool m_items_rt_dirty;
 	bool m_items_main_dirty;

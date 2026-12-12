@@ -1144,7 +1144,6 @@ void CRender::prepare_sun_cascade(u32 cascade_ind, const Fmatrix& viewport, cons
 	if (_abs(L_right.dotproduct(L_dir)) > .99f)
 		L_right.set(0, 0, 1);
 	L_up.crossproduct(L_dir, L_right).normalize();
-	L_right.crossproduct(L_up, L_dir).normalize();
 	mdir_View.build_camera_dir(L_pos, L_dir, L_up);
 
 #ifdef _DEBUG
@@ -1221,9 +1220,7 @@ void CRender::prepare_sun_cascade(u32 cascade_ind, const Fmatrix& viewport, cons
 
 	Fvector cam_shifted = L_pos;
 	cam_shifted.add(lightXZshift);
-	mdir_View.identity();
 	mdir_View.build_camera_dir(cam_shifted, L_dir, L_up);
-	cull_xform.identity();
 	cull_xform.mul(mdir_Project, mdir_View);
 	cull_xform_inv.invert(cull_xform);
 

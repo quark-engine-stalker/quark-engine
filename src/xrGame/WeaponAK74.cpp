@@ -29,6 +29,7 @@ void CWeaponAK74::script_register	(lua_State *L)
 			.def("GetGrenadeLauncherName", &CWeapon::GetGrenadeLauncherNameScript)
 			
 			.def("IsScopeAttached", &CWeapon::IsScopeAttached)
+			.def("IsTextureZoomActive", &CWeapon::IsTextureZoomActive)
 			.def("ScopeAttachable", &CWeapon::ScopeAttachable)
 			.def("GetScopeName", &CWeapon::GetScopeNameScript)
 			

@@ -381,6 +381,31 @@ private:
 
 	// Combine
 	ref_geom g_KD;
+    ref_rt rt_ui_icons;
+    ref_rt rt_ui_icons_raw;
+    ref_rt rt_ui_icons_msaa;
+    ref_rt rt_ui_icons_atlas_depth;
+    ref_rt rt_ui_icons_direct_depth;
+    ref_shader s_ui_icons[6];
+    ref_shader s_ui_icons_pp;
+    u32 ui_icons_atlas_samples = 0;
+    u32 ui_icons_direct_samples = 0;
+    bool ui_icons_atlas_active = false;
+    bool ui_icon_shader_checked = false;
+    ID3DRenderTargetView* ui_icons_saved_rt[4]{};
+    ID3DDepthStencilView* ui_icons_saved_depth = nullptr;
+    D3D11_VIEWPORT ui_icons_saved_viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+    u32 ui_icons_saved_viewport_count = 0;
+    Irect ui_icons_saved_scissor{};
+    bool ui_icons_had_scissor = false;
+    u32 ui_icons_saved_width = 0;
+    u32 ui_icons_saved_height = 0;
+
+    friend class CRender;
+    bool PrepareUIIconShaders();
+    void DrawUIIconMesh(dxRender_Visual* visual, const Fmatrix& transform, u32 color);
+    void ResolveUIIconAtlas();
+
 	ref_geom g_combine;
 	ref_geom g_combine_VP; // xy=p,zw=tc
 	ref_geom g_combine_2UV;

@@ -52,6 +52,9 @@ namespace luabind {
 		// other weak ref will return
 		int id() const;
 
+        // Only usable while the caller keeps the same weak table on the Lua stack.
+        int id_for_table(const void* identity) const;
+
         lua_State* state() const;
         void get(lua_State* L) const;
 

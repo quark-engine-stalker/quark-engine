@@ -33,6 +33,7 @@ namespace xr_imgui
         void ToggleEditor();
         void ToggleMTPanelShortcut(int key);
         void ShowMTPanel(bool open = true);
+        void ShowQuarkSettings();
         bool is_mt_panel_shown() const { return m_mt_panel; }
 
     public:

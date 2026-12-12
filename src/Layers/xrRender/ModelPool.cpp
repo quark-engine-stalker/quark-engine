@@ -3,6 +3,7 @@
 
 #include "ModelPool.h"
 #include "../../xrCore/adaptive_memory_policy.h"
+#include "../../xrCore/quark_memory_management.h"
 #include "../../xrCore/ResourceWarmBudget.h"
 #include "dxRenderDeviceRender.h"
 
@@ -826,6 +827,9 @@ using model_warm_cost = CModelPool::AsyncStorage::warm_budget_type::cost;
 
 bool has_speculative_memory_headroom()
 {
+	if (RImplementation.system_memory_pressure())
+		return false;
+
 	MEMORYSTATUSEX memory = {};
 	memory.dwLength = sizeof(memory);
 	// Optional work must leave room for the actual scene and other applications.
@@ -955,7 +959,7 @@ dxRender_Visual* load_prepared_visual(CModelPool* owner, const CModelPool::Async
 	if (base)
 	{
 		g_pGamePersistent->RegisterModel(base, state->key.c_str());
-		owner->Instance_Register(state->key.c_str(), base);
+		owner->Instance_Register(state->key.c_str(), base, true);
 	}
 	return base;
 }
@@ -1391,7 +1395,8 @@ dxRender_Visual* CModelPool::Instance_Duplicate(dxRender_Visual* V)
 	{
 		VERIFY(index->second < Models.size());
 		Models[index->second].refs++;
-		Models[index->second].unused_manifest_base = false;
+		Models[index->second].retire_on_trim = false;
+		Models[index->second].idle_at_unload = false;
 	}
 	return N;
 }
@@ -1446,7 +1451,7 @@ dxRender_Visual* CModelPool::Instance_Load(const char* N, BOOL allow_register, b
 	g_pGamePersistent->RegisterModel(V, N);
 
 	// Registration
-	if (allow_register) Instance_Register(N, V);
+	if (allow_register) Instance_Register(N, V, true);
 
 	return V;
 }
@@ -1463,16 +1468,18 @@ dxRender_Visual* CModelPool::Instance_Load(LPCSTR name, IReader* data, BOOL allo
 	V->Load(name, data, 0);
 
 	// Registration
-	if (allow_register) Instance_Register(name, V);
+	if (allow_register) Instance_Register(name, V, false);
 	return V;
 }
 
-void CModelPool::Instance_Register(LPCSTR N, dxRender_Visual* V)
+void CModelPool::Instance_Register(LPCSTR N, dxRender_Visual* V, bool file_backed)
 {
 	xrCriticalSectionGuard guard(modelPoolGuard);
 	ModelDef M;
 	M.name = N;
 	M.model = V;
+	// An external reader may be the only source. HUD shaders depend on their load context.
+	M.reloadable_world = file_backed && !V->hud && is_prefetch_model_name_safe(N) && !strstr(N, "_hud");
 	Models.push_back(M);
 
 	const u32 index = static_cast<u32>(Models.size() - 1);
@@ -1487,7 +1494,7 @@ void CModelPool::MarkManifestBase(dxRender_Visual* V)
 	xrCriticalSectionGuard guard(modelPoolGuard);
 	const auto found = ModelIndexByPointer.find(V);
 	if (found != ModelIndexByPointer.end() && Models[found->second].refs == 0)
-		Models[found->second].unused_manifest_base = true;
+		Models[found->second].retire_on_trim = true;
 }
 
 void CModelPool::EraseModelIndex(u32 index)
@@ -1495,10 +1502,13 @@ void CModelPool::EraseModelIndex(u32 index)
 	VERIFY(index < Models.size());
 	ModelByName.erase(Models[index].name);
 	ModelIndexByPointer.erase(Models[index].model);
-	Models.erase(Models.begin() + index);
-
-	for (u32 i = index; i < Models.size(); ++i)
-		ModelIndexByPointer[Models[i].model] = i;
+	// Indices are private to the pool. Reindex just the moved entry on bulk eviction.
+	if (index + 1 != Models.size())
+	{
+		Models[index] = Models.back();
+		ModelIndexByPointer.at(Models[index].model) = index;
+	}
+	Models.pop_back();
 }
 
 dxRender_Visual* CModelPool::ExtractUnreferencedBaseForChild(const shared_str& name)
@@ -2137,6 +2147,27 @@ void CModelPool::BeginLevelPrefetch(LPCSTR level_name)
 
 	if (!names.empty())
 	{
+		// Previous jobs have joined and the next manifest has not been submitted.
+		// Keep shared models hot. Never use a partial or empty manifest to predict misses.
+		if (quark_memory::enabled() && GetCurrentThreadId() == asyncStorage->finalization_thread_id)
+		{
+			xrCriticalSectionGuard load_guard(modelLoadGuard);
+			xrCriticalSectionGuard pool_guard(modelPoolGuard);
+			u32 cold = 0;
+			for (ModelDef& entry : Models)
+			{
+				if (!entry.refs && entry.idle_at_unload && !unique_names.count(entry.name))
+				{
+					entry.retire_on_trim = true;
+					++cold;
+				}
+			}
+			if (cold)
+			{
+				ReleaseUnusedBases(true);
+				Msg("* [Quark Memory Management] %u idle model bases outside next level manifest", cold);
+			}
+		}
 		{
 			xrCriticalSectionGuard guard(asyncStorage->guard);
 			/* Keep the learned set cumulative across visits. Previously the loaded
@@ -2414,24 +2445,36 @@ void CModelPool::TrimUnusedBases()
 	if (GetCurrentThreadId() != asyncStorage->finalization_thread_id)
 		return;
 	FinishLevelPrefetch();
+	const bool manage = quark_memory::enabled();
+	const bool pressure = manage && RImplementation.system_memory_pressure();
 	xrCriticalSectionGuard load_guard(modelLoadGuard);
 	xrCriticalSectionGuard pool_guard(modelPoolGuard);
+	// With no prediction, allow a full level for reuse. Duplication resets the
+	// idle bit. Under pressure reclaim before the next level's allocation peak.
+	for (ModelDef& entry : Models)
+	{
+		const bool idle = manage && entry.reloadable_world && !entry.refs;
+		if (idle && (pressure || entry.idle_at_unload))
+			entry.retire_on_trim = true;
+		entry.idle_at_unload = idle;
+	}
 	ReleaseUnusedBases(true);
 }
 
-void CModelPool::ReleaseUnusedBases(bool manifest_only)
+void CModelPool::ReleaseUnusedBases(bool marked_only)
 {
 	// Learned-manifest bases have no inactive duplicate in Pool. Refs==0
 	// means the registry owns the base exclusively; parent-owned LODs have
 	// already been detached by ExtractUnreferencedBaseForChild().
+	u32 index = 0;
 	for (;;)
 	{
-		u32 index = 0;
 		while (index < Models.size() && (Models[index].refs != 0 ||
-			(manifest_only && !Models[index].unused_manifest_base)))
+			(marked_only && !Models[index].retire_on_trim)))
 			++index;
 		if (index == Models.size())
 			break;
+		const size_t old_size = Models.size();
 		dxRender_Visual* base = Models[index].model;
 		EraseModelIndex(index);
 		const BOOL previous_discard = bForceDiscard;
@@ -2439,8 +2482,10 @@ void CModelPool::ReleaseUnusedBases(bool manifest_only)
 		base->Release();
 		xr_delete(base);
 		bForceDiscard = previous_discard;
-		// Release() can delete registered children and change Models. Resolve
-		// the next entry anew rather than retaining an invalidated iterator.
+		// Recheck the swapped-in entry. Recursive child deletion may also
+		// have moved a candidate into an earlier slot.
+		if (Models.size() < old_size - 1)
+			index = 0;
 	}
 	g_pMotionsContainer->clean(false);
 	if (g_pSharedMemoryContainer)

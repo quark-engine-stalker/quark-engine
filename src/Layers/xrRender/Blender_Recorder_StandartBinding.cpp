@@ -365,6 +365,16 @@ static class markswitch_color : public R_constant_setup
 }    markswitch_color;
 
 // Shader 3D Scopes
+extern Fvector4 ps_reflex_param;
+
+static class cl_reflex_param : public R_constant_setup
+{
+	void setup(R_constant* C) override
+	{
+		RCache.set_c(C, ps_reflex_param.x, ps_reflex_param.y, ps_reflex_param.z, ps_reflex_param.w);
+	}
+} binder_reflex_param;
+
 extern Fvector4 ps_s3ds_param_1;
 extern Fvector4 ps_s3ds_param_2;
 extern Fvector4 ps_s3ds_param_3;
@@ -1486,6 +1496,7 @@ void CBlender_Compile::SetMapping()
 	r_Constant("s3ds_param_2", &s3ds_param_2);
 	r_Constant("s3ds_param_3", &s3ds_param_3);
 	r_Constant("s3ds_param_4", &s3ds_param_4);
+	r_Constant("reflex_param", &binder_reflex_param);
 
 	// crookr
 	r_Constant("fakescope_params1", &binder_fakescope_params);

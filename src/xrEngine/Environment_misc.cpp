@@ -911,6 +911,10 @@ void CEnvironment::unload()
 
 void CEnvironment::Reload()
 {
+	Device.WaitSceneRendered();
+	Invalidate();
+	CurrentWeather = nullptr;
+
 	EnvsMapIt _I, _E;
 	// clear weathers
 	_I = WeatherCycles.begin();
@@ -923,5 +927,6 @@ void CEnvironment::Reload()
 
 	WeatherCycles.clear();
 	load_weathers();
+	SelectEnvs(fGameTime);
 	Log("Info : Weather Environment has been reloaded");
 }

@@ -1465,6 +1465,9 @@ const MonsterSpace::SBoneRotation& CAI_Stalker::head_orientation() const
 
 void CAI_Stalker::net_Relcase(CObject* O)
 {
+	if (auto* item = smart_cast<CInventoryItem*>(O))
+		forget_best_item(item);
+
 	inherited::net_Relcase(O);
 
 	sight().remove_links(O);

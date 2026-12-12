@@ -202,6 +202,8 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 		.def("set_main_weapon_type", &CScriptGameObject::SetMainWeaponType)
 		.def("set_weapon_type", &CScriptGameObject::SetWeaponType)
 		.def("has_ammo_type", &CScriptGameObject::HasAmmoType)
+		.def("is_pending", &CScriptGameObject::IsPending)
+		.def("set_pending", &CScriptGameObject::SetPending)
 		.def("get_weapon_substate", &CScriptGameObject::GetWeaponSubstate)
 		.def("set_weight", SAFE_WRAP(&CScriptGameObject::SetWeight))
 		//-Alundaio

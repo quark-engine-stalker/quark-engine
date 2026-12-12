@@ -252,7 +252,7 @@ CInventoryItem* CWeaponAmmo::can_make_killing(const CInventory* inventory) const
 	for (; I != E; ++I)
 	{
 		CWeapon* weapon = smart_cast<CWeapon*>(*I);
-		if (!weapon)
+		if (!weapon || weapon->getDestroy())
 			continue;
 		xr_vector<shared_str>::const_iterator i = std::find(weapon->m_ammoTypes.begin(), weapon->m_ammoTypes.end(),
 		                                                    cNameSect());

@@ -45,10 +45,15 @@ class CSoundRender_Cache
 	u32 _line; // line size (bytes)
 	u32 _count; // number of lines
     size_t reserved_bytes = 0;
-    size_t committed_begin = 0;
+    u64* last_touch = nullptr; // Per 64 KiB region. Zero means uncommitted.
+    size_t committed_bytes = 0;
+    size_t scan_page = 0;
+    u64 next_scan = 0;
+    u64 next_pressure_poll = 0;
+    bool low_memory = false;
     size_t page_size = 0;
     bool virtual_storage = false;
-    void commit_line(cache_line* line);
+    void touch_line(const cache_line* line);
 public:
 	u32 _stat_hit;
 	u32 _stat_miss;
@@ -58,6 +63,7 @@ private:
 	void format(); // format structure (like filesystem)
 public:
 	BOOL request(cache_cat& cat, u32 id); // TRUE=need to fill, FALSE=cached info avail
+	void maintain();
 	void purge(); // discard all contents of cache
 
 	void* get_dataptr(cache_cat& cat, u32 id)
