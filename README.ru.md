@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <b>Цель проекта заключается в оптимизации использования современного железа для повышения производительности и устранении множества технических проблем, сохраняя при этом совместимость с модами и сборками.</b>
+  <b>Приоритет разработки значительное повышение производительности, добавление новых полезных фич и улучшение общей стабильности движка</b>
 </p>
 
 <p align="center">
@@ -27,24 +27,22 @@
 
 ## Поддержка и список изменений
 
-Движок тестируется на **STALKER: Anomaly 1.5.3** и **STALKER: GAMMA 0.9.5**.
+Движок тестируется на **STALKER: Anomaly 1.5.3** и **STALKER: GAMMA 0.9.5.1**.
 История обновлений: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
 ## Установка и требования
 
 Ваш процессор должен быть с поддержкой **AVX**, также установите & обновите библиотеки [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
-1. Убедитесь, что STALKER: Anomaly 1.5.3 и STALKER: GAMMA 0.9.5 - 0.9.5.1 установлены корректно. Инструкции по их установке есть у соответствующих авторов.
-2. **Сделайте резервную копию** папки `Anomaly\bin` и папки `Anomaly\gamedata` на всякий случай.
-3. Скачайте последний архив `AnomalyDX11AVX.rar` со [страницы релизов](https://github.com/quark-engine-stalker/quark-engine/releases) и распакуйте его.
-4. Скопируйте `AnomalyDX11AVX.exe`, `AnomalyDX11AVX.pdb` и `nvngx_dlss.dll` в папку `Anomaly\bin` с заменой существующих файлов. `nvngx_dlss.dll` должен лежать в той же папке где находится `AnomalyDX11AVX.exe`, без него DLSS не работает.
-5. Скопируйте папку `gamedata` из архива в корень папки `Anomaly` (рядом с `bin`) с заменой существующих файлов.
-6. Запустите через MO2 (Mod Organizer) **Anomaly Launcher**, включите **Support for AVX CPU** и **Delete Shader Cache** и запустите игру. Шейдеры перекомпилируются при первом запуске.
+1. Убедитесь, что STALKER: Anomaly 1.5.3 и STALKER: GAMMA 0.9.5.1 установлены корректно
+2. **Сделайте резервную копию** папки `Anomaly\bin` и папки `Anomaly\gamedata` на всякий случай
+3. Скачайте последний архив `AnomalyDX11AVX.rar` со [страницы релизов](https://github.com/quark-engine-stalker/quark-engine/releases) и распакуйте его
+4. Скопируйте `AnomalyDX11AVX.exe`, `AnomalyDX11AVX.pdb` и `nvngx_dlss.dll` в папку `Anomaly\bin` с заменой существующих файлов. `nvngx_dlss.dll` должен лежать в той же папке где находится `AnomalyDX11AVX.exe`, без него DLSS не работает
+5. Скопируйте папку `gamedata` из архива в корень папки `Anomaly` (рядом с `bin`) с заменой существующих файлов
+6. Запустите через MO2 (Mod Organizer) **Anomaly Launcher**, включите **Support for AVX CPU** и **Delete Shader Cache** и запустите игру. Шейдеры перекомпилируются при первом запуске
 7. В движке есть собственная панель. Введите в консоль `quark_panel` или `Fn + F10` для ImGUI, чтобы открыть её (в ней есть настройки REFLEX, DLSS, FSR и многое другое)
 
-
-Настройки графики рекомендуется оставить по умолчанию. При ошибках приложите к сообщению о проблеме логи из папки `AppData\Roaming\QUARK-ENGINE\ERROR` и отправьте все это нам в Discord.
-
+Настройки графики рекомендуется оставить по умолчанию. При ошибках приложите к сообщению о проблеме логи из папки `AppData\Roaming\QUARK-ENGINE\ERROR` и отправьте все это нам в Discord
 
 <p align="center">
   <img src="docs/assets/install-replace.png" alt="замена файлов" width="655">
@@ -67,7 +65,7 @@ quark-engine/
 └── License.txt          # Условия распространения X-Ray
 ```
 
-Основная конфигурация: **`DX11-AVX | x64`**. Подробности и команда MSBuild в [руководстве по сборке](BUILDING.ru.md).
+Основная конфигурация: **`DX11-AVX | x64`**. В [руководстве по сборке](BUILDING.ru.md) есть команда MSBuild и инструкция по сборке через [GitHub Actions](BUILDING.ru.md#сборка-через-github-actions).
 
 ## Документация
 
@@ -77,10 +75,7 @@ quark-engine/
 | Сборка из исходников | [Building](BUILDING.md) | [Сборка](BUILDING.ru.md) |
 | История версий | [Changelog](CHANGELOG.md) | [История изменений](CHANGELOG.ru.md) |
 
-## Авторы проекта
+## Лицензия и исходный код
 
-QUARK-ENGINE основан на [X-Ray Monolith](https://github.com/themrdemonized/xray-monolith).
-
-## Лицензия
-
-Оригинальный X-Ray Engine игры S.T.A.L.K.E.R. принадлежит **GSC Game World**. Условия распространения: [License.txt](License.txt).
+Оригинальный X-Ray Engine, разработанный для серии игр S.T.A.L.K.E.R., является интеллектуальной собственностью **GSC Game World**. Условия использования, модификации и распространения исходного кода определены в [License.txt](License.txt)
+QUARK-ENGINE - независимый некоммерческий проект, основанный на [X-Ray Monolith](https://github.com/themrdemonized/xray-monolith), направленный на дальнейшее развитие и совершенствование движка

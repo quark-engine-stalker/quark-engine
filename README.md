@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <b>The project's goal is to optimize the use of modern hardware to improve performance and resolve numerous technical issues while maintaining compatibility with mods and modpacks.</b>
+  <b>Our priorities are to improve performance significantly, add useful new features, and make the engine more stable</b>
 </p>
 
 <p align="center">
@@ -27,27 +27,27 @@
 
 ## Support and Changelog
 
-The engine is tested with **STALKER: Anomaly 1.5.3** and **STALKER: GAMMA 0.9.5**.  
-Update history: [CHANGELOG.md](CHANGELOG.md).
+We test the engine with **STALKER: Anomaly 1.5.3** and **STALKER: GAMMA 0.9.5.1**.
+See [CHANGELOG.md](CHANGELOG.md) for the update history.
 
 ## Installation and Requirements
 
-Your processor must support **AVX**. Also install & update the [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) libraries.
+Your CPU must support **AVX**. Install or update the [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
-1. Make sure that STALKER: Anomaly 1.5.3 and STALKER: GAMMA 0.9.5 - 0.9.5.1 are installed correctly. Installation instructions are provided by their respective authors.
-2. **Back up** the `Anomaly\bin` and `Anomaly\gamedata` folders just in case.
-3. Download the latest `AnomalyDX11AVX.rar` archive from the [Releases page](https://github.com/quark-engine-stalker/quark-engine/releases) and extract it.
-4. Copy `AnomalyDX11AVX.exe`, `AnomalyDX11AVX.pdb`, and `nvngx_dlss.dll` into the `Anomaly\bin` folder, replacing the existing files. `nvngx_dlss.dll` must be located in the same folder as `AnomalyDX11AVX.exe`. Without it, DLSS will not work.
-5. Copy the `gamedata` folder from the archive into the root of the `Anomaly` folder (next to `bin`), replacing the existing files.
-6. Launch **Anomaly Launcher** through MO2 (Mod Organizer), enable **Support for AVX CPU** and **Delete Shader Cache**, and launch the game. Shaders will be recompiled on the first launch.
-7. The engine has its own control panel. Enter `quark_panel` in the console or press `Fn + F10` for ImGui to open it (it contains settings for REFLEX, DLSS, FSR, and much more).
+1. Make sure STALKER: Anomaly 1.5.3 and STALKER: GAMMA 0.9.5.1 are installed correctly
+2. **Back up** the `Anomaly\bin` and `Anomaly\gamedata` folders as a precaution
+3. Download the latest `AnomalyDX11AVX.rar` archive from the [Releases page](https://github.com/quark-engine-stalker/quark-engine/releases) and extract it
+4. Copy `AnomalyDX11AVX.exe`, `AnomalyDX11AVX.pdb`, and `nvngx_dlss.dll` to `Anomaly\bin`, replacing the existing files. DLSS only works if `nvngx_dlss.dll` is in the same folder as `AnomalyDX11AVX.exe`
+5. Copy the `gamedata` folder from the archive to the root of your `Anomaly` folder (next to `bin`), replacing the existing files
+6. Open **Anomaly Launcher** through MO2 (Mod Organizer), enable **Support for AVX CPU** and **Delete Shader Cache**, then start the game. The engine will recompile the shaders on the first launch
+7. To open the engine's control panel, type `quark_panel` in the console or press `Fn + F10` for ImGui. The panel includes settings for REFLEX, DLSS, FSR, and more
 
-It is recommended to leave the graphics settings at their defaults. If you encounter errors, attach the logs from the `AppData\Roaming\QUARK-ENGINE\ERROR` folder to your problem report and send everything to us on Discord.
+We recommend keeping the default graphics settings. If you run into any errors, send us a report on Discord and attach the logs from `AppData\Roaming\QUARK-ENGINE\ERROR`.
 
 <p align="center">
   <img src="docs/assets/install-replace.png" alt="Replacing files" width="655">
   <img src="docs/assets/gamedata.png" alt="Replacing gamedata" width="655">
-  <img src="docs/assets/Launcher.png" alt="Launching through the launcher" width="655">
+  <img src="docs/assets/Launcher.png" alt="Starting the game with Anomaly Launcher" width="655">
 </p>
 
 ## Source Code and Building
@@ -65,7 +65,7 @@ quark-engine/
 └── License.txt          # X-Ray distribution terms
 ```
 
-The primary build configuration is **`DX11-AVX | x64`**. For details and the MSBuild command, see the [build guide](BUILDING.md).
+The main build configuration is **`DX11-AVX | x64`**. The [build guide](BUILDING.md) includes the MSBuild command and instructions for building with [GitHub Actions](BUILDING.md#building-with-github-actions).
 
 ## Documentation
 
@@ -75,10 +75,8 @@ The primary build configuration is **`DX11-AVX | x64`**. For details and the MSB
 | Building from source | [Building](BUILDING.md) | [Сборка](BUILDING.ru.md) |
 | Version history | [Changelog](CHANGELOG.md) | [История изменений](CHANGELOG.ru.md) |
 
-## Project Authors
+## License and Source Code
 
-QUARK-ENGINE is based on [X-Ray Monolith](https://github.com/themrdemonized/xray-monolith).
+The original X-Ray Engine, developed for the S.T.A.L.K.E.R. game series, is the intellectual property of **GSC Game World**. [License.txt](License.txt) sets out the terms for using, modifying, and distributing the source code.
 
-## License
-
-The original X-Ray Engine used by S.T.A.L.K.E.R. belongs to **GSC Game World**. Distribution terms: [License.txt](License.txt).
+QUARK-ENGINE is an independent, noncommercial project based on [X-Ray Monolith](https://github.com/themrdemonized/xray-monolith). Its goal is to continue developing and improving the engine.
