@@ -4,6 +4,8 @@
 *.md text eol=lf
 .gitignore text eol=lf
 .gitattributes text eol=lf
+/.github/workflows/*.yml text eol=lf
+/.github/workflows/*.yaml text eol=lf
 *.bat text eol=crlf
 *.sln text eol=crlf
 *.vcxproj text eol=crlf
