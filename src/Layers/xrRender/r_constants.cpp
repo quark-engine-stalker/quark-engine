@@ -9,6 +9,7 @@
 
 #include "../../xrCore/xrPool.h"
 #include "r_constants.h"
+#include "../../xrEngine/shader_bus.h"
 
 #include "../xrRender/dxRenderDeviceRender.h"
 
@@ -166,12 +167,18 @@ void R_constant_table::merge(R_constant_table* T)
 		{
 			VERIFY2(!(C->destination&src->destination&RC_dest_sampler),
 			        "Can't have samplers or textures with the same name for PS, VS and GS.");
+			if (C->type != src->type && !strncmp(C->name.c_str(), "bus_", 4))
+			{
+				ShaderBus::refuse(C->name.c_str(), "has a different type in another shader stage");
+				continue;
+			}
 			C->destination |= src->destination;
 			VERIFY(C->type == src->type);
 			R_constant_load& sL = src->get_load(src->destination);
 			R_constant_load& dL = C->get_load(src->destination);
 			dL.index = sL.index;
 			dL.cls = sL.cls;
+			dL.size = sL.size;
 		}
 	}
 

@@ -221,17 +221,20 @@ namespace luabind { namespace detail
 	{
 		void apply(lua_State* L, const luabind::object& v)
 		{
-			// if the luabind::object is uninitialized
-			// treat it as nil.
-			if (v.lua_state() == 0)
+			if (!v.is_valid())
 			{
 				lua_pushnil(L);
 				return;
 			}
-			// if you hit this assert you are trying to return a value from one state into another lua state
-			assert((v.lua_state() == L) && "you cannot return an uninitilized value "
-				"or a value from one lua state into another");
-			v.pushvalue();
+
+			// Coroutines share the VM registry, but each has its own return stack.
+			if (v.lua_state() != L && lua_topointer(v.lua_state(), LUA_REGISTRYINDEX) != lua_topointer(L, LUA_REGISTRYINDEX))
+			{
+				assert(false && "cannot return a luabind object from a different VM");
+				lua_pushnil(L);
+				return;
+			}
+			v.pushvalue(L);
 		}
 		void apply(lua_State* L, int v) { lua_pushnumber(L, (lua_Number)v); }
 		void apply(lua_State* L, short v) { lua_pushnumber(L, (lua_Number)v); }

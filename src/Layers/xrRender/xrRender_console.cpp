@@ -135,6 +135,21 @@ xr_token qdlss_model_token [ ] = {
 	{0, 0}
 };
 
+// SSS MCM is a separate settings source. Its startup defaults must not
+// overwrite a method explicitly selected in QUARK-PANEL.
+u32 ps_ssfx_upscaler = 0, ps_ssfx_upscaler_mode = 0, ps_ssfx_preset = 0;
+float ps_ssfx_sharpness = .5f;
+int ps_ssfx_automipmap = 1;
+xr_token ssfx_method_token[] = {
+	{"off", 0}, {"dlss", 2}, {"fsr", 3}, {nullptr, 0}
+};
+xr_token ssfx_mode_token[] = {
+	{"dlaa/nativeaa", 0}, {"quality", 1}, {"balanced", 2}, {"performance", 3}, {"ultra performance", 4}, {nullptr, 0}
+};
+xr_token ssfx_preset_token[] = {
+	{"default", 0}, {"preset_f", 6}, {"preset_j", 10}, {"preset_k", 11}, {"preset_l", 12}, {"preset_m", 13}, {nullptr, 0}
+};
+
 xr_token qminmax_sm_token [ ] = {
 	{"off", 0},
 	{"on", 1},
@@ -490,7 +505,8 @@ int ps_ssfx_ao_quality = 4; // AO Samples
 Fvector4 ps_ssfx_ao = { 1.0f, 5.0f, 1.0f, 2.5f }; // Res, AO int, Blur, Radius
 Fvector4 ps_ssfx_ao_setup1 = { 150.0, 1.0, 1.0, 0.0 }; // Distance, HUD, Flora, Max OCC
 
-Fvector4 ps_ssfx_water = { 1.0f, 0.8f, 1.0f, 0.0f }; // Res, Blur, Blur Perlin, -
+Fvector4 ps_ssfx_flowmap_setup = {};
+Fvector4 ps_ssfx_water = { 1.0f, 0.8f, 1.0f, 1.0f }; // Res, Blur, Blur Perlin, Scale
 Fvector3 ps_ssfx_water_quality = { 1.0, 2.0, 0.0 }; // SSR Quality, Parallax Quality, -
 Fvector4 ps_ssfx_water_setup1 = { 0.6f, 3.0f, 0.3f, 0.05f }; // Distortion, Turbidity, Softborder, Parallax Height
 Fvector4 ps_ssfx_water_setup2 = { 0.8f, 6.0f, 0.3f, 0.5f }; // Reflection, Specular, Caustics, Ripples
@@ -534,6 +550,8 @@ Fvector4 ps_ssfx_rain_2 = { 0.5f, 0.1f, 1.0f, 0.5f }; // Alpha, Brigthness, Refr
 Fvector4 ps_ssfx_rain_3 = { 0.5f, 1.0f, 0.0f, 0.0f }; // Alpha, Refraction ( Splashes )
 Fvector4 ps_ssfx_rain_drops_setup = { 2500, 15, 0.0f, 0.0f };
 
+Fvector3 ps_ssfx_sun_resolution = {};
+Fvector3 ps_ssfx_sun_delay = {0, 0, 1};
 Fvector3 ps_ssfx_shadow_cascades = { 20, 40, 160 };
 Fvector3 ps_r4_sun_cascade_scale = { 0.75f, 0.5f, 0.25f };
 Fvector4 ps_ssfx_grass_shadows = { .0f, .35f, 30.0f, .0f };
@@ -595,6 +613,7 @@ int opt_dynamic = 2;
 #ifndef _EDITOR
 #include	"../../xrEngine/xr_ioconsole.h"
 #include	"../../xrEngine/xr_ioc_cmd.h"
+#include	"../../xrEngine/shader_bus.h"
 
 // A change is saved at once, not only on a clean exit: a crash must not bring the old mode back.
 // Frame 0 is user.ltx itself being executed at startup.
@@ -625,6 +644,25 @@ public:
 			upscaler::request(); // the scene's targets and the upscaler only, at the next frame
 	}
 };
+
+template <class Base>
+class CCC_SSFXTarget : public Base
+{
+public:
+	using Base::Base;
+	void Save(IWriter*) override {} // MCM persists these settings
+	void Execute(LPCSTR args) override
+	{
+		const auto previous = *this->value;
+		Base::Execute(args);
+		if (*this->value != previous && !ps_r__upscaler &&
+			(ps_ssfx_upscaler || static_cast<const void*>(this->value) == &ps_ssfx_upscaler))
+			upscaler::request();
+	}
+};
+
+using CCC_SSFXToken = CCC_SSFXTarget<CCC_Token>;
+using CCC_SSFXInteger = CCC_SSFXTarget<CCC_Integer>;
 
 class CCC_GeometryOverdraw : public CCC_Integer
 {
@@ -1197,6 +1235,92 @@ public:
 #endif	//	DEBUG
 
 //-----------------------------------------------------------------------
+class CCC_BusList : public IConsole_Command
+{
+public:
+	CCC_BusList(LPCSTR name) : IConsole_Command(name) { bEmptyArgsHandled = TRUE; }
+	void Execute(LPCSTR) override
+	{
+		const u32 count = ShaderBus::count();
+		Msg("[SHADER-BUS] %u lanes", count);
+		for (u32 i = 0; i < count; ++i)
+		{
+			ShaderBus::lane_info info;
+			if (ShaderBus::snapshot(i, info))
+				Msg("[SHADER-BUS] bus_%s owner '%s' rows %u/%u%s%s", info.id.c_str(),
+					info.registered ? info.owner.c_str() : "", info.rows, info.declared_rows,
+					info.forced ? " forced" : "", info.kind == ShaderBus::kind_uint ? " uint" : "");
+		}
+	}
+};
+
+class CCC_BusGet : public IConsole_Command
+{
+public:
+	CCC_BusGet(LPCSTR name) : IConsole_Command(name) { bEmptyArgsHandled = TRUE; }
+	void Execute(LPCSTR args) override
+	{
+		ShaderBus::lane_info info;
+		Fvector4 value;
+		if (!args || !*args || !ShaderBus::snapshot(args, info) || !ShaderBus::get(args, value))
+		{
+			Msg("~ [SHADER-BUS] usage bus_get <known lane id>");
+			return;
+		}
+		for (u32 i = 0; i < _min(_max(info.declared_rows, 1u), 16u); ++i)
+		{
+			if (!ShaderBus::get_row(args, i, value)) break;
+			if (info.kind == ShaderBus::kind_uint)
+			{
+				u32 raw[4]; CopyMemory(raw, &value, sizeof(raw));
+				Msg("[SHADER-BUS] bus_%s[%u] = (%u, %u, %u, %u)", args, i, raw[0], raw[1], raw[2], raw[3]);
+			}
+			else Msg("[SHADER-BUS] bus_%s[%u] = (%f, %f, %f, %f)", args, i, value.x, value.y, value.z, value.w);
+		}
+	}
+};
+
+class CCC_BusForce : public IConsole_Command
+{
+public:
+	CCC_BusForce(LPCSTR name) : IConsole_Command(name) { bEmptyArgsHandled = TRUE; }
+	void Execute(LPCSTR args) override
+	{
+		string64 id = {};
+		ShaderBus::lane_info info;
+		if (!args || sscanf(args, "%63s", id) != 1 || !ShaderBus::snapshot(id, info))
+		{
+			Msg("~ [SHADER-BUS] usage bus_force <known lane id> x y z w");
+			return;
+		}
+		Fvector4 value;
+		if (info.kind == ShaderBus::kind_uint)
+		{
+			u32 raw[4];
+			if (sscanf(args, "%63s %u %u %u %u", id, &raw[0], &raw[1], &raw[2], &raw[3]) != 5) return;
+			CopyMemory(&value, raw, sizeof(raw));
+		}
+		else if (sscanf(args, "%63s %f %f %f %f", id, &value.x, &value.y, &value.z, &value.w) != 5 ||
+			!_finite(value.x) || !_finite(value.y) || !_finite(value.z) || !_finite(value.w))
+		{
+			Msg("~ [SHADER-BUS] bus_force needs four finite values");
+			return;
+		}
+		ShaderBus::force(id, value);
+	}
+};
+
+class CCC_BusRelease : public IConsole_Command
+{
+public:
+	CCC_BusRelease(LPCSTR name) : IConsole_Command(name) { bEmptyArgsHandled = TRUE; }
+	void Execute(LPCSTR args) override
+	{
+		if (!args || !*args || !ShaderBus::release(args))
+			Msg("~ [SHADER-BUS] usage bus_release <known lane id>");
+	}
+};
+
 void xrRender_initconsole()
 {
 	CMD3(CCC_Preset, "_preset", &ps_Preset, qpreset_token);
@@ -1493,6 +1617,10 @@ void xrRender_initconsole()
 	CMD4(CCC_Vector4, "s3ds_param_2", &ps_s3ds_param_2, tw2_min, tw2_max);
 	CMD4(CCC_Vector4, "s3ds_param_3", &ps_s3ds_param_3, tw2_min, tw2_max);
 	CMD4(CCC_Vector4, "s3ds_param_4", &ps_s3ds_param_4, tw2_min, tw2_max);
+	CMD1(CCC_BusList, "bus_list");
+	CMD1(CCC_BusGet, "bus_get");
+	CMD1(CCC_BusForce, "bus_force");
+	CMD1(CCC_BusRelease, "bus_release");
 	CMD4(CCC_Vector4, "reflex_param", &ps_reflex_param, Fvector4().set(0, 0, 0, 0), Fvector4().set(1000, 1000, 1000, 1000));
 	CMD4(CCC_Integer, "interpolation_based_scope_zoom", &interpolation_based_scope_zoom, 0, 1);
 
@@ -1517,7 +1645,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Vector4, "ssfx_bloom_1", &ps_ssfx_bloom_1, Fvector4().set(1, 1, 0, 0), Fvector4().set(10, 100, 100, 10));
 	CMD4(CCC_Vector4, "ssfx_bloom_2", &ps_ssfx_bloom_2, Fvector4().set(1, 0, 0, 0), Fvector4().set(5, 10, 10, 10));
 	CMD4(CCC_Vector4, "ssfx_sss_quality", &ps_ssfx_sss_quality, Fvector4().set(1, 1, 0, 0), Fvector4().set(24, 12, 1, 1));
-	CMD4(CCC_Vector4, "ssfx_sss", &ps_ssfx_sss, Fvector4().set(0, 0, 0, 0), Fvector4().set(3, 3, 1, 1));
+	CMD4(CCC_Vector4, "ssfx_sss", &ps_ssfx_sss, Fvector4().set(0, 0, 0, 0), Fvector4().set(3, 3, 1, 2));
 
 	CMD4(CCC_Float, "ssfx_hud_hemi", &ps_ssfx_hud_hemi, 0.0f, 1.0f);
 
@@ -1529,9 +1657,15 @@ void xrRender_initconsole()
 	CMD4(CCC_Vector4, "ssfx_ao", &ps_ssfx_ao, Fvector4().set(0, 0, 0, 0), Fvector4().set(8, 10, 1, 10));
 	CMD4(CCC_Vector4, "ssfx_ao_setup1", &ps_ssfx_ao_setup1, Fvector4().set(0, 0, 0, 0), Fvector4().set(300, 1, 1, 1));
 
-	CMD4(CCC_Vector4, "ssfx_water", &ps_ssfx_water, Fvector4().set(1, 0, 0, 0), Fvector4().set(8, 1, 1, 0));
+	CMD3(CCC_SSFXToken, "ssfx_upscaler", &ps_ssfx_upscaler, ssfx_method_token);
+	CMD3(CCC_SSFXToken, "ssfx_upscaler_resolution", &ps_ssfx_upscaler_mode, ssfx_mode_token);
+	CMD3(CCC_SSFXToken, "ssfx_dlss_preset", &ps_ssfx_preset, ssfx_preset_token);
+	CMD4(CCC_SSFXInteger, "ssfx_upscaler_automipmap", &ps_ssfx_automipmap, 0, 1);
+	CMD4(CCC_Float, "ssfx_upscaler_sharp", &ps_ssfx_sharpness, 0.f, 2.f);
+	CMD4(CCC_Vector4, "ssfx_flowmap_setup", &ps_ssfx_flowmap_setup, Fvector4().set(-1, -1, -1, -1), Fvector4().set(1, 1, 1, 1));
+	CMD4(CCC_Vector4, "ssfx_water", &ps_ssfx_water, Fvector4().set(1, 0, 0, 0), Fvector4().set(8, 1, 1, 5));
 	CMD4(CCC_Vector3, "ssfx_water_quality", &ps_ssfx_water_quality, Fvector3().set(0, 0, 0), Fvector3().set(4, 3, 0));
-	CMD4(CCC_Vector4, "ssfx_water_setup1", &ps_ssfx_water_setup1, Fvector4().set(0, 0, 0, 0), Fvector4().set(2, 10, 1, 0.1));
+	CMD4(CCC_Vector4, "ssfx_water_setup1", &ps_ssfx_water_setup1, Fvector4().set(0, 0, 0, 0), Fvector4().set(2, 10, 3, 0.1));
 	CMD4(CCC_Vector4, "ssfx_water_setup2", &ps_ssfx_water_setup2, Fvector4().set(0, 0, 0, 0), Fvector4().set(1, 10, 1, 1));
 
 	CMD4(CCC_Integer, "ssfx_ssr_quality", &ps_ssfx_ssr_quality, 0, 5);
@@ -1542,7 +1676,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Vector4, "ssfx_terrain_offset", &ps_ssfx_terrain_offset, Fvector4().set(-1, -1, -1, -1), Fvector4().set(1, 1, 1, 1));
 
 	CMD4(CCC_Vector3, "ssfx_shadows", &ps_ssfx_shadows, Fvector3().set(128, 1536, 0), Fvector3().set(1536, 4096, 0));
-	CMD4(CCC_Vector4, "ssfx_volumetric", &ps_ssfx_volumetric, Fvector4().set(0, 0, 1.0, 1.0), Fvector4().set(1.0, 5.0, 5.0, 16.0));
+	CMD4(CCC_Vector4, "ssfx_volumetric", &ps_ssfx_volumetric, Fvector4().set(0, 0, 1.0, 0.0), Fvector4().set(1.0, 5.0, 5.0, 16.0));
 
 	CMD4(CCC_Vector3, "ssfx_shadow_bias", &ps_ssfx_shadow_bias, Fvector3().set(0, 0, 0), Fvector3().set(1.0, 1.0, 1.0));
 
@@ -1569,12 +1703,14 @@ void xrRender_initconsole()
 
 	CMD4(CCC_Vector4, "ssfx_blood_decals", &ps_ssfx_blood_decals, Fvector4().set(0, 0, 0, 0), Fvector4().set(5, 5, 0, 0));
 
-	CMD4(CCC_Vector4, "ssfx_rain_drops_setup", &ps_ssfx_rain_drops_setup, Fvector4().set(1000, 10, 0, 0), Fvector4().set(5000, 30, 0, 0));
+	CMD4(CCC_Vector4, "ssfx_rain_drops_setup", &ps_ssfx_rain_drops_setup, Fvector4().set(1000, 10, 0, 0), Fvector4().set(5000, 50, 0, 0));
 	CMD4(CCC_Vector4, "ssfx_rain_1", &ps_ssfx_rain_1, Fvector4().set(0, 0, 0, 0), Fvector4().set(10, 5, 5, 2));
 	CMD4(CCC_Vector4, "ssfx_rain_2", &ps_ssfx_rain_2, Fvector4().set(0, 0, 0, 0), Fvector4().set(1, 10, 10, 10));
 	CMD4(CCC_Vector4, "ssfx_rain_3", &ps_ssfx_rain_3, Fvector4().set(0, 0, 0, 0), Fvector4().set(1, 10, 10, 10));
 
 	CMD4(CCC_Vector4, "ssfx_grass_shadows", &ps_ssfx_grass_shadows, Fvector4().set(0, 0, 0, 0), Fvector4().set(3, 1, 100, 100));
+	CMD4(CCC_Vector3, "ssfx_cascades_resolution", &ps_ssfx_sun_resolution, Fvector3().set(0, 0, 0), Fvector3().set(4096, 4096, 4096));
+	CMD4(CCC_Vector3, "ssfx_cascades_delay", &ps_ssfx_sun_delay, Fvector3().set(0, 0, 0), Fvector3().set(5, 5, 5));
 	CMD4(CCC_ssfx_cascades, "ssfx_shadow_cascades", &ps_ssfx_shadow_cascades, Fvector3().set(1.0f, 1.0f, 1.0f), Fvector3().set(300, 300, 300));
 
 	CMD4(CCC_Vector4, "ssfx_grass_interactive", &ps_ssfx_grass_interactive, Fvector4().set(0, 0, 0, 0), Fvector4().set(1, 15, 5000, 1));

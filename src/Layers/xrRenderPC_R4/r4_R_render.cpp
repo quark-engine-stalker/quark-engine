@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../xrEngine/shader_bus.h"
 #include "upscaler.h"
 #include "../../xrEngine/frame_stats.h"
 #include "../../xrEngine/igame_persistent.h"
@@ -423,7 +424,6 @@ extern u32 g_r;
 
 void CRender::Render()
 {
-
 	PIX_EVENT(CRender_Render);
 	r_dsgraph_begin_frame(Device.dwFrame);
 	m_forwardDynamicVisibilityValid = false;
@@ -617,6 +617,17 @@ void CRender::Render()
 	scene_parts.next(nullptr);
 	SFrameScope stats_geom_scope(fsRendGeom);
 	SFrameDetailParts geom_parts(fsRendGeom, "scene start", &RCache.stat.calls);
+	// SSS24's ssfx_special_pos reads world-only depth from $user$accum and
+	// depth including the weapon from $user$position. The light pass clears
+	// the accumulator after these inputs have been packed.
+	const bool captureWorld = o.ssfx_special_pos && !o.albedo_wo;
+	auto renderHUD = [&]()
+	{
+		geom_parts.next("HUD: weapon and hands");
+		if (captureWorld)
+			HW.pContext->CopyResource(Target->rt_Accumulator->pSurface, Target->rt_Position->pSurface);
+		r_dsgraph_render_hud();
+	};
 	if (!split_the_scene_to_minimize_wait)
 	{
 
@@ -626,10 +637,8 @@ void CRender::Render()
 
 			Target->phase_scene_begin();
 		}
-		{
-			geom_parts.next("HUD: weapon and hands");
-			r_dsgraph_render_hud();
-		}
+		if (!captureWorld)
+			renderHUD();
 		geometry_overdraw::capture = draw_overdraw;
 		{
 			geom_parts.next("level and objects");
@@ -652,6 +661,8 @@ void CRender::Render()
 		}
 		{
 			geometry_overdraw::capture = false;
+			if (captureWorld)
+				renderHUD();
 			geom_parts.next("scene end");
 			Target->phase_scene_end();
 		}
@@ -773,8 +784,8 @@ void CRender::Render()
 
 		// level
 		Target->phase_scene_begin();
-		geom_parts.next("HUD: weapon and hands");
-		r_dsgraph_render_hud();
+		if (!captureWorld)
+			renderHUD();
 		geometry_overdraw::capture = draw_overdraw;
 		geom_parts.next("distant models (LOD)");
 		r_dsgraph_render_lods(true, true);
@@ -787,6 +798,8 @@ void CRender::Render()
 		geom_parts.next("terrain");
 		if (ps_r2_ls_flags.test(R2FLAG_TERRAIN_PREPASS)) r_dsgraph_render_landscape(1, true);
 		geometry_overdraw::capture = false;
+		if (captureWorld)
+			renderHUD();
 		geom_parts.next("scene end");
 		Target->phase_scene_end();
 		geom_parts.next(nullptr);
@@ -833,6 +846,10 @@ void CRender::Render()
 	}
 
 	//	TODO: DX10: Implement DX10 rain.
+	// With emulated R4xx albedo the accumulator is busy until phase_scene_end.
+	if (o.ssfx_special_pos && o.albedo_wo)
+		HW.pContext->CopyResource(Target->rt_Accumulator->pSurface, Target->rt_Position->pSurface);
+	Target->phase_ssfx_surface_data();
 	scene_parts.next("wet surfaces");
 	if (ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF))
 	{
@@ -843,17 +860,7 @@ void CRender::Render()
 
 	scene_parts.next("contact shadows (SSS)");
 	{
-		// Save previus and current matrices
-		{
-			static Fmatrix mm_saved_viewproj;
-
-			if (!Device.m_SecondViewport.IsSVPFrame())
-			{
-				Target->Matrix_previous.mul(mm_saved_viewproj, Device.mInvView);
-				Target->Matrix_current.set(Device.mProject);
-				mm_saved_viewproj.set(Device.mFullTransform);
-			}
-		}
+		Target->prepare_ssfx_history();
 
 		if (RImplementation.o.ssfx_sss && !Device.m_SecondViewport.IsSVPFrame())
 		{

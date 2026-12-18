@@ -4,7 +4,9 @@
 
 IC bool SortLights(light* i, light* j)
 {
-	return (i->distance < j->distance&& i->sss_priority < j->sss_priority);
+	if (i->sss_priority != j->sss_priority)
+		return i->sss_priority < j->sss_priority;
+	return i->distance < j->distance;
 }
 
 void CRenderTarget::phase_blur()
@@ -486,6 +488,61 @@ void CRenderTarget::phase_ssfx_water_blur()
 
 };
 
+namespace
+{
+void generate_surface_mips(const ref_rt& target)
+{
+	RCache.set_RT(nullptr);
+	HW.pContext->OMSetRenderTargets(0, nullptr, nullptr);
+	HW.pContext->GenerateMips(target->pTexture->get_SRView());
+}
+}
+
+void CRenderTarget::phase_ssfx_surface_data()
+{
+	if (!terrain_dirty && !rt_ssfx_pos_special && !rt_ssfx_rain_ripples)
+		return;
+
+	const u32 w = upscaler::width(), h = upscaler::height();
+	RCache.set_CullMode(CULL_NONE);
+	RCache.set_Stencil(FALSE);
+	RCache.set_ColorWriteEnable();
+
+	auto draw = [&](const ref_rt& target, ref_selement& element)
+	{
+		u_setrt(target, 0, 0, nullptr);
+		set_viewport_size(HW.pContext, target->dwWidth, target->dwHeight);
+		u32 offset;
+		FVF::TL* pv = (FVF::TL*)RCache.Vertex.Lock(4, g_combine->vb_stride, offset);
+		const u32 color = color_rgba(0, 0, 0, 255);
+		pv[0].set(0, h, EPS_S, 1, color, 0, 1);
+		pv[1].set(0, 0, EPS_S, 1, color, 0, 0);
+		pv[2].set(w, h, EPS_S, 1, color, 1, 1);
+		pv[3].set(w, 0, EPS_S, 1, color, 1, 0);
+		RCache.Vertex.Unlock(4, g_combine->vb_stride);
+		RCache.set_Element(element);
+		RCache.set_Geometry(g_combine);
+		RCache.Render(D3DPT_TRIANGLELIST, offset, 0, 4, 0, 2);
+	};
+
+	if (terrain_dirty)
+	{
+		draw(rt_ssfx_terrain_height, s_ssfx_terrain->E[0]);
+		generate_surface_mips(rt_ssfx_terrain_height);
+		terrain_dirty = false;
+	}
+	if (rt_ssfx_rain_ripples && !Device.m_SecondViewport.IsSVPFrame())
+	{
+		draw(rt_ssfx_rain_ripples, s_ssfx_rain->E[2]);
+		draw(rt_ssfx_rain_ripples_prev, s_ssfx_rain->E[3]);
+		draw(rt_ssfx_rain_ripples, s_ssfx_rain->E[4]);
+		generate_surface_mips(rt_ssfx_rain_ripples);
+	}
+	if (rt_ssfx_pos_special)
+		draw(rt_ssfx_pos_special, s_ssfx_special_pos->E[0]);
+	set_viewport_size(HW.pContext, w, h);
+}
+
 void CRenderTarget::phase_ssfx_water_waves()
 {
 	PIX_EVENT(phase_ssfx_water_waves);
@@ -503,9 +560,9 @@ void CRenderTarget::phase_ssfx_water_waves()
 	p0.set(0.0f, 0.0f);
 	p1.set(1.0f, 1.0f);
 
-	set_viewport_size(HW.pContext, 512, 512);
+	set_viewport_size(HW.pContext, rt_ssfx_water_waves->dwWidth, rt_ssfx_water_waves->dwHeight);
 
-	u_setrt(rt_ssfx_water_waves, 0, 0, NULL);
+	u_setrt(rt_ssfx_water_waves_tmp ? rt_ssfx_water_waves_tmp : rt_ssfx_water_waves, 0, 0, NULL);
 	RCache.set_CullMode(CULL_NONE);
 	RCache.set_Stencil(FALSE);
 
@@ -522,6 +579,16 @@ void CRenderTarget::phase_ssfx_water_waves()
 	RCache.set_c("wind_setup", g_pGamePersistent->Environment().wind_anim.w, g_pGamePersistent->Environment().CurrentEnv->wind_velocity, 0, 0);
 	RCache.set_Geometry(g_combine);
 	RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+
+	if (rt_ssfx_water_waves_tmp)
+	{
+		u_setrt(rt_ssfx_water_waves, 0, 0, nullptr);
+		RCache.set_Element(s_ssfx_water_blur->E[4]);
+		RCache.set_c("wind_setup", g_pGamePersistent->Environment().wind_anim.w,
+			g_pGamePersistent->Environment().CurrentEnv->wind_velocity, 0, 0);
+		RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+		generate_surface_mips(rt_ssfx_water_waves);
+	}
 
 	set_viewport_size(HW.pContext, w, h);
 };
@@ -559,6 +626,7 @@ void CRenderTarget::phase_ssfx_sss()
 
 	RCache.set_c("m_current", Matrix_current);
 	RCache.set_c("m_previous", Matrix_previous);
+	RCache.set_c("m_prev_to_curr", m_prev_to_curr);
 	RCache.set_c("ssfx_sss", ps_ssfx_sss);
 
 	RCache.set_Geometry(g_combine);
@@ -661,6 +729,7 @@ void CRenderTarget::phase_ssfx_sss_ext(light_Package& LP)
 
 	RCache.set_c("m_current", Matrix_current);
 	RCache.set_c("m_previous", Matrix_previous);
+	RCache.set_c("m_prev_to_curr", m_prev_to_curr);
 	RCache.set_c("ssfx_sss", ps_ssfx_sss);
 	RCache.set_c("id_offset", 0);
 
@@ -850,6 +919,8 @@ void CRenderTarget::phase_ssfx_sss_ext(light_Package& LP)
 
 	RCache.set_c("m_current", Matrix_current);
 	RCache.set_c("m_previous", Matrix_previous);
+	RCache.set_c("m_prev_to_curr", m_prev_to_curr);
+	RCache.set_c("ssfx_sss", ps_ssfx_sss);
 	RCache.set_c("id_offset", 1);
 	RCache.get_ConstantDirect(strLights, 4 * sizeof(Fvector4) * 2, 0, 0, &LightData);
 

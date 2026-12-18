@@ -60,7 +60,7 @@ public:
 	R_dsgraph::mapScopeHUD_T mapScopeHUD;	//  Redotix99: for 3D Shader Based Scopes
 	R_dsgraph::mapScopeHUD_T mapScopeHUDSorted;
 	R_dsgraph::mapLandscape_T mapLandscape;
-	//R_dsgraph::HUDMask_T HUDMask; // SSS 23: Deprecated
+	R_dsgraph::HUDMask_T HUDMask;
 	R_dsgraph::HUDMask_T HUDMaskCamAttached;
 	R_dsgraph::mapWater_T mapWater;
 
@@ -311,7 +311,7 @@ public:
 		mapHUDDistort.destroy();
 		mapCamAttachedSorted.destroy();
 		mapLandscape.destroy();
-		//HUDMask.destroy(); // SSS 23: Deprecated
+		HUDMask.destroy();
 		HUDMaskCamAttached.destroy();
 		mapWater.destroy();
 
@@ -334,11 +334,13 @@ public:
 	void r_dsgraph_render_graph(u32 _priority, bool _clear = true);
 	bool r_dsgraph_prepare_opaque_sort(u32 priority);
 	void r_dsgraph_render_hud(bool NoPS = false);
+	void r_dsgraph_render_hud_fullres();
 	void r_dsgraph_render_hud_ui();
 	void r_dsgraph_render_cam_ui();
 	void r_dsgraph_render_lods(bool _setup_zb, bool _clear);
 	void r_dsgraph_render_sorted(bool hud = true);
 	void r_dsgraph_render_hud_sorted(); // the HUD's part of r_dsgraph_render_sorted(false)
+	void r_dsgraph_render_scope_mask(bool border);
 	void r_dsgraph_render_ScopeSorted(); // Redotix99: for 3D Shader Based Scopes
 	void r_dsgraph_render_emissive(bool clear = true, bool renderHUD = false);
 	void r_dsgraph_render_wmarks();

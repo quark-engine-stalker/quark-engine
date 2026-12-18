@@ -133,12 +133,27 @@ void CRenderTarget::phase_heatvision()
 void CRenderTarget::phase_3DSSReticle()
 {
 	PIX_EVENT(phase_3DSSReticle);
-	HW.pContext->CopyResource(rt_Generic_2->pSurface, RImplementation.Target->rt_Position->pSurface);
+	if (!RImplementation.mapScopeHUDSorted.size())
+		return;
 
 	const ref_rt& sceneRT = pp_source_is_generic() ? rt_Generic : rt_Generic_0;
+	if (rt_ssfx_3dssmask)
+	{
+		const FLOAT zero[4] = {};
+		HW.pContext->ClearRenderTargetView(rt_ssfx_3dssmask->pRT, zero);
+		u_setrt(rt_ssfx_3dssmask, nullptr, nullptr, nullptr, rt_ssfx_hud_depth->pZRT);
+		RImplementation.r_dsgraph_render_scope_mask(false);
+		u_setrt(sceneRT, nullptr, nullptr, nullptr, nullptr);
+		RImplementation.r_dsgraph_render_scope_mask(true);
+	}
+	if (!RImplementation.o.ssfx_pos_upscale)
+		HW.pContext->CopyResource(rt_Generic_2->pSurface, rt_Position->pSurface);
 	HW.pContext->CopyResource(rt_Generic_temp->pSurface, sceneRT->pSurface);
 
-	u_setrt(sceneRT, RImplementation.Target->rt_Position, 0, HW.pBaseZB);
+	if (RImplementation.o.ssfx_pos_upscale)
+		u_setrt(sceneRT, nullptr, nullptr, nullptr, rt_ssfx_hud_depth->pZRT);
+	else
+		u_setrt(sceneRT, rt_Position, 0, HW.pBaseZB);
 
 	RCache.set_CullMode(CULL_CCW);
 	RCache.set_Stencil(FALSE);

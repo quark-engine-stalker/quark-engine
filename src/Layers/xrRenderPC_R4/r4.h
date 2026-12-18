@@ -67,9 +67,14 @@ public:
 		u32 ssfx_terrain : 1;
 		u32 ssfx_volumetric : 1;
 		u32 ssfx_water : 1;
+		u32 ssfx_wave_build : 1;
+		u32 ssfx_ripples : 1;
+		u32 ssfx_special_pos : 1;
+		u32 ssfx_terrain_build : 1;
 		u32 ssfx_ao : 1;
 		u32 ssfx_il : 1;
 		u32 ssfx_core : 1;
+		u32 ssfx_pos_upscale : 1;
 		u32 ssfx_bloom : 1;
 		u32 ssfx_sss : 1;
 		u32 ssfx_fog : 1;
@@ -176,6 +181,7 @@ public:
 	CModelPool* Models;
 	CWallmarksEngine* Wallmarks;
 
+	shared_str terrain_textures[4];
 	CRenderTarget* Target; // Render-target
 
 	CLight_DB Lights;
@@ -192,6 +198,7 @@ public:
 	float o_hemi;
 	float o_hemi_cube[CROS_impl::NUM_FACES];
 	float o_sun;
+	bool o_hotness_own = false;
 	ID3DQuery* q_sync_point[CHWCaps::MAX_GPUS];
 	u32 q_sync_count;
 
@@ -375,9 +382,8 @@ private:
 	xr_vector<SunDynamicCaster> m_sunDynamicCasters;
 	CSector* m_sunLargestSector = nullptr;
 
-	// The far sun cascade (the largest share of the sun's draws) is drawn every other frame into
-	// Target->rt_smap_far and accumulated from it with the transform it was drawn with in between.
-	struct SunFarCache
+	// One transform and visibility history per independently updated depth map.
+	struct SunCascadeCache
 	{
 		Fmatrix xform;
 		Fvector camera, view, sun;
@@ -385,14 +391,14 @@ private:
 		u32 frame;
 		bool valid, reset_chain;
 	};
-	SunFarCache m_sunFar = {};
-	bool m_sunFarCache = false; // this frame the far cascade lives in rt_smap_far
-	bool m_sunFarReuse = false; // ... and is not drawn
+	SunCascadeCache m_sunCache[SUN_CASCADE_GATHER_COUNT] = {};
+	bool m_sunUseMap[SUN_CASCADE_GATHER_COUNT] = {};
+	bool m_sunReuse[SUN_CASCADE_GATHER_COUNT] = {};
+	xr_vector<u16> m_sunCrows[SUN_CASCADE_GATHER_COUNT];
 	bool m_sunStarted = false; // start_sun_cascades() ran for this frame's sun
 	bool m_sunShafts = false, m_sunLastChain = false; // the far fit chain is reset while sunshafts are drawn
 	bool m_sunGathered = false; // the cascades saw sectors
 	bool m_sunStaticJob = false; // their static walk runs on a worker
-	xr_vector<u16> m_sunFarCrows; // the objects the far cascade drew last time it was drawn
 
 
 	void initialize_resource_policy();
@@ -491,6 +497,8 @@ public:
 
 	ICF void apply_object(IRenderable* O)
 	{
+		RCache.bus_object.apply(O);
+		o_hotness_own = false;
 		if (0 == O) return;
 		if (0 == O->renderable_ROS()) return;
 		CROS_impl& LT = *((CROS_impl*)O->renderable_ROS());
@@ -499,7 +507,9 @@ public:
 		//o_hemi						= 0.5f*LT.get_hemi			()	;
 		o_sun = 0.75f * LT.get_sun();
 		//--DSR-- HeatVision_start
-		RCache.hemi.set_hotness(O->GetHotness(), O->GetTransparency(), 0.f, 0.f);			//--DSR-- HeatVision
+		float hotness = O->GetHotness();
+		o_hotness_own = ShaderBus::object_hotness(O->renderable.bus_values, hotness);
+		RCache.hemi.set_hotness(hotness, O->GetTransparency(), 0.f, 0.f);			//--DSR-- HeatVision
 		RCache.hemi.set_glowing(															//--DSR-- SilencerOverheat
 			sil_glow_color.x, 
 			sil_glow_color.y,
@@ -510,6 +520,9 @@ public:
 
 	IC void apply_lmaterial(R_constant* C)
 	{
+		RCache.bus_object.apply_static();
+		const bool hotness_own = o_hotness_own;
+		o_hotness_own = false;
 		if (0 == C) return;
 		VERIFY(RC_dest_sampler == C->destination);
 		VERIFY(RC_dx10texture == C->type);
@@ -519,7 +532,7 @@ public:
 #ifdef	DEBUG
         if (ps_r2_ls_flags.test(R2FLAG_GLOBALMATERIAL))	mtl=ps_r2_gmaterial;
 #endif
-		if (!(T && T->m_is_hot))										//--DSR-- HeatVision
+		if (!hotness_own && !(T && T->m_is_hot))										//--DSR-- HeatVision
 			RCache.hemi.set_hotness(0.f, 0.f, 0.f, 0.f);
 		if (!(T && T->m_is_glowing))									//--DSR-- SilencerOverheat
 			RCache.hemi.set_glowing(0.f, 0.f, 0.f, 0.f);

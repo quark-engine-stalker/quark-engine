@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "shader_bus_script.h"
 #include "quark_lua_optimizer.h"
 #include "spawn_overlays.h"
 #include "level.h"
@@ -2474,6 +2475,9 @@ extern void open_originals_link();
 
 void CLevel::script_register(lua_State* L)
 {
+	shader_bus_registrator::script_register(L);
+
+
 	module(L)
 		[
 			class_<CEnvDescriptor>("CEnvDescriptor")

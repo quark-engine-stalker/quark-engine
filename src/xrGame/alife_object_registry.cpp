@@ -125,7 +125,7 @@ void CALifeObjectRegistry::save(IWriter& memory_stream)
 	Msg("* %d objects are successfully saved", object_count);
 }
 
-CSE_ALifeDynamicObject* CALifeObjectRegistry::get_object(IReader& file_stream, bool* corrupted)
+static CSE_ALifeDynamicObject* read_saved_object(IReader& file_stream, bool* corrupted, u16* skipped_id)
 {
 	if (corrupted)
 		*corrupted = false;
@@ -171,6 +171,20 @@ CSE_ALifeDynamicObject* CALifeObjectRegistry::get_object(IReader& file_stream, b
 	if (!tpSE_Abstract)
 	{
 		Msg("! Can't create entity '%s'", s_name);
+		if (skipped_id)
+		{
+			// Spawn_Read stores the replacement name, game ID, RP, two
+			// vectors and respawn time before the object ID.
+			const u8* begin = tNetPacket.B.data + tNetPacket.r_pos;
+			const u8* end = static_cast<const u8*>(memchr(begin, 0, tNetPacket.r_elapsed()));
+			constexpr size_t prefix = 2 * sizeof(u8) + 6 * sizeof(float) + sizeof(u16);
+			if (!end || size_t(end + 1 - begin) + prefix + sizeof(u16) > tNetPacket.r_elapsed())
+			{
+				*corrupted = true;
+				return nullptr;
+			}
+			memcpy(skipped_id, end + 1 + prefix, sizeof(u16));
+		}
 		if (!read_saved_packet(file_stream, tNetPacket, "update"))
 		{
 			if (corrupted)
@@ -212,6 +226,11 @@ CSE_ALifeDynamicObject* CALifeObjectRegistry::get_object(IReader& file_stream, b
 	return (tpALifeDynamicObject);
 }
 
+CSE_ALifeDynamicObject* CALifeObjectRegistry::get_object(IReader& file_stream, bool* corrupted)
+{
+	return read_saved_object(file_stream, corrupted, nullptr);
+}
+
 bool CALifeObjectRegistry::load(IReader& file_stream)
 {
 	Msg("* Loading objects...");
@@ -233,17 +252,52 @@ bool CALifeObjectRegistry::load(IReader& file_stream)
 		return false;
 	}
 
+	// save() writes each parent before its children. Only skip descendants
+	// of explicitly unavailable sections, never arbitrary dangling links.
+	xr_set<u16> unavailable;
 	for (u32 I = 0; I < count; ++I)
 	{
 		bool corrupted = false;
-		CSE_ALifeDynamicObject* tpSE_Abstract = get_object(file_stream, &corrupted);
+		u16 skipped_id = 0xffff;
+		CSE_ALifeDynamicObject* tpSE_Abstract = read_saved_object(file_stream, &corrupted, &skipped_id);
 		if (corrupted)
 			return false;
 
 		if (!tpSE_Abstract)
+		{
+			if (skipped_id == 0 || skipped_id == 0xffff || m_object_by_id[skipped_id] || !unavailable.insert(skipped_id).second)
+				return false;
 			continue;
+		}
 
+		const u16 id = tpSE_Abstract->ID;
+		if (m_object_by_id[id] || unavailable.count(id))
+		{
+			Msg("! Duplicate saved object ID %u", id);
+			xr_delete(tpSE_Abstract);
+			return false;
+		}
+		if (unavailable.count(tpSE_Abstract->ID_Parent))
+		{
+			Msg("! Skipping saved object [%u] with unavailable parent [%u]", id, tpSE_Abstract->ID_Parent);
+			unavailable.insert(id);
+			xr_delete(tpSE_Abstract);
+			continue;
+		}
 		add(tpSE_Abstract);
+	}
+
+	// Missing mod sections are skipped above. Validate links only after reading
+	// every packet, before registration mutates the graph or allocates IDs.
+	for (const auto& entry : m_objects)
+	{
+		const auto* child = entry.second;
+		if (child->ID_Parent != 0xffff && !m_object_by_id[child->ID_Parent])
+		{
+			Msg("! Cannot load saved game: object '%s' [%u] has missing parent [%u]",
+				child->name_replace(), child->ID, child->ID_Parent);
+			return false;
+		}
 	}
 
 	Msg("* %d objects are successfully loaded", m_objects.size());

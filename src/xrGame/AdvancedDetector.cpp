@@ -40,7 +40,7 @@ void CAdvancedDetector::UpdateAf()
 
 	CAfList::ItemsMapIt it_b = m_artefacts.m_ItemInfos.begin();
 	CAfList::ItemsMapIt it_e = m_artefacts.m_ItemInfos.end();
-	CAfList::ItemsMapIt it = it_b;
+	CAfList::ItemsMapIt it = it_e;
 	float min_dist = flt_max;
 
 	Fvector detector_pos = Position();
@@ -64,6 +64,10 @@ void CAdvancedDetector::UpdateAf()
 		}
 	}
 
+	// Picked-up artefacts can remain in the touch list until its next update.
+	if (it == it_e)
+		return;
+
 	ITEM_INFO& af_info = it->second;
 	ITEM_TYPE* item_type = af_info.curr_ref;
 	CArtefact* pCurrentAf = it->first;
@@ -75,7 +79,7 @@ void CAdvancedDetector::UpdateAf()
 	//direction
 	Fvector dir_to_artefact;
 	dir_to_artefact.sub(pCurrentAf->Position(), Device.vCameraPosition);
-	dir_to_artefact.normalize();
+	dir_to_artefact.normalize_safe();
 	float _ang_af = dir_to_artefact.getH();
 	float _ang_cam = Device.vCameraDirection.getH();
 
@@ -188,6 +192,8 @@ void CUIArtefactDetectorAdv::SetBoneCallbacks()
 {
 	attachable_hud_item* itm = m_parent->HudItemData();
 	m_bid = itm->m_model->LL_BoneID("screen_bone");
+	if (m_bid == BI_NONE)
+		return;
 
 	CBoneInstance& bi = itm->m_model->LL_GetBoneInstance(m_bid);
 	bi.set_callback(bctCustom, BoneCallback, this);
@@ -199,10 +205,11 @@ void CUIArtefactDetectorAdv::SetBoneCallbacks()
 void CUIArtefactDetectorAdv::ResetBoneCallbacks()
 {
 	attachable_hud_item* itm = m_parent->HudItemData();
-	u16 bid = itm->m_model->LL_BoneID("screen_bone");
-
-	CBoneInstance& bi = itm->m_model->LL_GetBoneInstance(bid);
-	bi.reset_callback();
+	if (m_bid != BI_NONE)
+	{
+		itm->m_model->LL_GetBoneInstance(m_bid).reset_callback();
+		m_bid = BI_NONE;
+	}
 }
 
 float CUIArtefactDetectorAdv::CurrentYRotation() const

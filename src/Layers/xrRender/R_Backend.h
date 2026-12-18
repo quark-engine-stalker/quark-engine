@@ -15,6 +15,7 @@
 #include "r_backend_xform.h"
 #include "r_backend_hemi.h"
 #include "r_backend_tree.h"
+#include "../../xrEngine/shader_bus.h"
 
 #	include "..\xrRenderPC_R4\r_backend_lod.h"
 
@@ -51,6 +52,30 @@ struct R_statistics
 	R_statistics_element s_dynamic_4B;
 };
 
+// shader bus obj_ lanes of the current constant table, written per draw from the drawn object
+class ECORE_API R_bus_object
+{
+	R_constant* c[ShaderBus::max_object_lanes];
+	ShaderBus::lane* lanes[ShaderBus::max_object_lanes];
+	u32 count;
+	bool object_applied;
+
+	void write_object(IRenderable* O);
+	void write_defaults();
+
+public:
+	R_bus_object() { unmap(); }
+	void unmap()
+	{
+		count = 0;
+		object_applied = false;
+	}
+	// writes the lane's value and keeps the constant for the draws of this table
+	void map(R_constant* C, ShaderBus::lane* l);
+	ICF void apply(IRenderable* O) { if (count) write_object(O); }
+	ICF void apply_static() { if (count) write_defaults(); }
+};
+
 #pragma warning(push)
 #pragma warning(disable:4324)
 class ECORE_API CBackend
@@ -82,6 +107,7 @@ public:
 	ID3DIndexBuffer* CuboidIB;
 	R_xforms xforms;
 	R_hemi hemi;
+	R_bus_object bus_object;
 	R_tree tree;
 	R_LOD LOD;
 
@@ -323,6 +349,7 @@ public:
 	ICF void set_c(R_constant* C, const Fmatrix& A) { if (C) constants.set(C, A); }
 	ICF void set_c(R_constant* C, const Fvector4& A) { if (C) constants.set(C, A); }
 	ICF void set_c(R_constant* C, float x, float y, float z, float w) { if (C) constants.set(C, x, y, z, w); }
+	ICF void set_c_bytes(R_constant* C, const void* data, u32 bytes) { if (C) constants.set_bytes(C, data, bytes); }
 	ICF void set_ca(R_constant* C, u32 e, const Fmatrix& A) { if (C) constants.seta(C, e, A); }
 	ICF void set_ca(R_constant* C, u32 e, const Fvector4& A) { if (C) constants.seta(C, e, A); }
 	ICF void set_ca(R_constant* C, u32 e, float x, float y, float z, float w)

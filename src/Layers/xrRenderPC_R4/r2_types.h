@@ -77,6 +77,14 @@
 
 #define		r2_RT_scopert		"$user$scopeRT" //crookr
 #define		r2_RT_heat			"$user$heat" //--DSR-- HeatVision
+#define		r2_RT_upscaled_pos      "$user$upscaled_pos"
+#define		r2_RT_upscaled_heat     "$user$upscaled_heat"
+#define		r2_RT_upscaled_pos_pv   "$user$upscaled_pos_pv"
+#define		r2_RT_upscaled_data_pv  "$user$upscaled_data_pv"
+#define		r2_RT_ssfx_hud_position "$user$quark_ssfx_hud_position"
+#define		r2_RT_ssfx_resolved_pos "$user$quark_ssfx_resolved_pos"
+#define		r2_RT_ssfx_resolved_heat "$user$quark_ssfx_resolved_heat"
+#define		r2_RT_ssfx_resolved_mv  "$user$quark_ssfx_resolved_mv"
 
 #define		r2_RT_smaa_edgetex "$user$smaa_edgetex"
 #define		r2_RT_smaa_blendtex "$user$smaa_blendtex"
@@ -90,6 +98,11 @@
 
 #define		r2_RT_ssfx_ssr			"$user$ssfx_ssr" // SSR Acc
 #define		r2_RT_ssfx_water		"$user$ssfx_water" // Water Acc
+#define r2_RT_ssfx_water_waves_tmp "$user$ssfx_water_waves_tmp"
+#define r2_RT_ssfx_rain_ripples "$user$ssfx_rain_ripples"
+#define r2_RT_ssfx_rain_ripples_prev "$user$ssfx_rain_ripples_prev"
+#define r2_RT_ssfx_pos_special "$user$ssfx_pos_special"
+#define r2_RT_ssfx_terrain_h "$user$ssfx_terrain_h"
 #define		r2_RT_ssfx_water_waves	"$user$ssfx_water_waves"
 #define		r2_RT_ssfx_ao			"$user$ssfx_ao" // AO Acc
 #define		r2_RT_ssfx_il			"$user$ssfx_il" // IL Acc

@@ -738,6 +738,32 @@ void R_dsgraph_structure::r_dsgraph_render_hud(bool NoPS)
 	RCache.set_xform_project_prev(Pold_prev);
 }
 
+static void __fastcall hud_fullres_node(HUDMask_Node* N)
+{
+	dxRender_Visual* visual = N->val.pVisual;
+	if (!visual || !visual->shader._get() || !visual->shader->E[0]._get() ||
+		visual->shader->E[0]->flags.iScopeLense == 1)
+		return;
+	RCache.set_Element(N->val.se);
+	RCache.set_c("ssfx_jitter", 0.f, 0.f, 0.f, 0.f);
+	RCache.set_xform_world(N->val.Matrix);
+	visual->Render(calcLOD(N->val.ssa, visual->vis.sphere.R));
+}
+
+void R_dsgraph_structure::r_dsgraph_render_hud_fullres()
+{
+	if (!HUDMask.size()) return;
+	const Fmatrix saved_full = Device.mFullTransform;
+	Device.mFullTransform = Device.mFullTransformHud;
+	RCache.set_xform_project(Device.mProjectHud);
+	rmNear();
+	HUDMask.traverseLR(hud_fullres_node);
+	HUDMask.clear();
+	rmNormal();
+	Device.mFullTransform = saved_full;
+	RCache.set_xform_project(Device.mProject);
+}
+
 void R_dsgraph_structure::r_dsgraph_render_hud_ui()
 {
 	// Change projection
@@ -844,6 +870,36 @@ void R_dsgraph_structure::r_dsgraph_render_hud_sorted()
 
 //////////////////////////////////////////////////////////////////////////
 // strict-sorted render
+template<bool Border>
+static void __fastcall scope_mask_node(mapSorted_Node* node)
+{
+	auto& item = node->val;
+	auto* target = RImplementation.Target;
+	RCache.set_Shader(Border ? target->s_ssfx_3dss_edge : target->s_ssfx_3dss_mask);
+	Fvector center = {};
+	if (Border)
+		item.pVisual->vis.box.getcenter(center);
+	RCache.set_c("m_center", center.x, center.y, center.z, Border ? 1.1f : 1.f);
+	RCache.set_xform_world(item.Matrix);
+	RImplementation.apply_object(item.pObject);
+	RImplementation.apply_lmaterial();
+	item.pVisual->Render(calcLOD(item.ssa, item.pVisual->vis.sphere.R));
+}
+
+void R_dsgraph_structure::r_dsgraph_render_scope_mask(bool border)
+{
+	const Fmatrix saved = Device.mFullTransform;
+	Device.mFullTransform = Device.mFullTransformHud;
+	RCache.set_xform_project(Device.mProjectHud);
+	rmNear();
+	// Reuse the lens geometry until the actual reticle pass consumes the queue.
+	mapScopeHUDSorted.traverseRL(border ? scope_mask_node<true> : scope_mask_node<false>);
+	RCache.set_xform_world(Fidentity);
+	rmNormal();
+	Device.mFullTransform = saved;
+	RCache.set_xform_project(Device.mProject);
+}
+
 void R_dsgraph_structure::r_dsgraph_render_ScopeSorted()  //  Redotix99: for 3D Shader Based Scopes
 {
 	// Change projection

@@ -40,7 +40,7 @@
 4. Скопируйте `AnomalyDX11AVX.exe`, `AnomalyDX11AVX.pdb` и `nvngx_dlss.dll` в папку `Anomaly\bin` с заменой существующих файлов. `nvngx_dlss.dll` должен лежать в той же папке где находится `AnomalyDX11AVX.exe`, без него DLSS не работает
 5. Скопируйте папку `gamedata` из архива в корень папки `Anomaly` (рядом с `bin`) с заменой существующих файлов
 6. Запустите через MO2 (Mod Organizer) **Anomaly Launcher**, включите **Support for AVX CPU** и **Delete Shader Cache** и запустите игру. Шейдеры перекомпилируются при первом запуске
-7. В движке есть собственная панель. Введите в консоль `quark_panel` или `Fn + F10` для ImGUI, чтобы открыть её (в ней есть настройки REFLEX, DLSS, FSR и многое другое)
+7. В движке есть собственная панель. Введите в консоль `quark_panel` или `Fn + F11` для ImGUI, чтобы открыть её (в ней есть настройки REFLEX, DLSS, FSR и многое другое)
 
 Настройки графики рекомендуется оставить по умолчанию. При ошибках приложите к сообщению о проблеме логи из папки `AppData\Roaming\QUARK-ENGINE\ERROR` и отправьте все это нам в Discord
 
@@ -65,7 +65,7 @@ quark-engine/
 └── License.txt          # Условия распространения X-Ray
 ```
 
-Основная конфигурация: **`DX11-AVX | x64`**. В [руководстве по сборке](BUILDING.ru.md) есть команда MSBuild и инструкция по сборке через [GitHub Actions](BUILDING.ru.md#сборка-через-github-actions).
+Основная конфигурация: **`DX11-AVX | x64`**. В [руководстве по сборке](BUILDING.ru.md) есть команда MSBuild и инструкция по сборке через [GitHub Actions](BUILDING.ru.md#сборка-через-github-actions)
 
 ## Документация
 
@@ -78,4 +78,4 @@ quark-engine/
 ## Лицензия и исходный код
 
 Оригинальный X-Ray Engine, разработанный для серии игр S.T.A.L.K.E.R., является интеллектуальной собственностью **GSC Game World**. Условия использования, модификации и распространения исходного кода определены в [License.txt](License.txt)
-QUARK-ENGINE - независимый некоммерческий проект, основанный на [X-Ray Monolith](https://github.com/themrdemonized/xray-monolith), направленный на дальнейшее развитие и совершенствование движка
+QUARK-ENGINE - независимый некоммерческий проект, основанный на [xray-monolith](https://github.com/themrdemonized/xray-monolith), направленный на дальнейшее развитие и совершенствование движка

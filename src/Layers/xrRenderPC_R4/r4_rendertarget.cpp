@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "../xrRender/resourcemanager.h"
 #include "upscaler.h"
+#include "../../xrEngine/shader_bus.h"
 #include "../xrRenderDX10/3DFluid/dx103DFluidManager.h"
 #include "blender_light_occq.h"
 #include "blender_light_mask.h"
@@ -47,9 +48,19 @@ extern Fvector4 ps_s3ds_param_3;
 
 bool CRenderTarget::need_heat_buffer() const
 {
-	// 3DSS thermal scopes (s3ds image type 2/3) sample $user$heat without r__heatvision
-	const int s3ds_image_type = int(ps_s3ds_param_3.x);
-	return ps_r2_nightvision > 0 || ps_r2_heatvision > 0 || s3ds_image_type == 2 || s3ds_image_type == 3;
+	// SSS24 accumulates this buffer temporally even before a thermal sight is raised.
+	if (RImplementation.o.ssfx_pos_upscale)
+		return true;
+	if (ps_r2_nightvision > 0 || ps_r2_heatvision > 0)
+		return true;
+
+	// Match S3DS_IMAGE in s3ds_bus_select.h. New 3DSS scripts stop updating
+	// the console value when they switch to the frame-latched shader bus.
+	static const ShaderBus::lane* ready = ShaderBus::declare("bus_s3ds_ready", 1, ShaderBus::kind_float);
+	static const ShaderBus::lane* image = ShaderBus::declare("bus_s3ds_image", 1, ShaderBus::kind_float);
+	const bool useBus = ready && image && ready->bound.x > 0.5f;
+	const float type = useBus ? image->bound.x : ps_s3ds_param_3.x;
+	return type >= 2.f && type < 4.f; // fractional part selects the palette
 }
 
 bool CRenderTarget::need_motion_vectors() const
@@ -59,6 +70,24 @@ bool CRenderTarget::need_motion_vectors() const
 	return RImplementation.o.ssfx_motionvectors;
 }
 
+void CRenderTarget::load_level_shaders()
+{
+	// SSS24 chooses its flow map in Lua using the current level name.
+	if (RImplementation.o.ssfx_water)
+		s_ssfx_water.create("ssfx_water");
+	if (RImplementation.o.ssfx_terrain_build && RImplementation.terrain_textures[0].size())
+	{
+		CBlender_ssfx_terrain terrain;
+		s_ssfx_terrain.create(&terrain, "ssfx_terrain_build");
+		terrain_dirty = true;
+	}
+	if (rt_ssfx_rain_ripples_prev)
+	{
+		const float zero[4] = {};
+		HW.pContext->ClearRenderTargetView(rt_ssfx_rain_ripples_prev->pRT, zero);
+	}
+}
+
 void CRenderTarget::resize_scene(u32 w, u32 h)
 {
 	// The targets the constructor creates at the render size (upscaler.h) and their divisor
@@ -66,7 +95,7 @@ void CRenderTarget::resize_scene(u32 w, u32 h)
 	const sized scene[] = {{&rt_Position, 1}, {&rt_MSAADepth, 1}, {&rt_tempzb, 1}, {&rt_Color, 1}, {&rt_Accumulator, 1},
 		{&rt_Accumulator_temp, 1}, {&rt_Generic_0, 1}, {&rt_Generic_1, 1}, {&rt_Heat, 1}, {&rt_Generic_temp, 1},
 		{&rt_ssfx_motion_vectors, 1}, {&rt_ssfx, 1}, {&rt_ssfx_temp, 1}, {&rt_ssfx_temp2, 1}, {&rt_ssfx_temp3, 1},
-		{&rt_ssfx_accum, 1}, {&rt_ssfx_ssr, 1}, {&rt_ssfx_water, 1}, {&rt_ssfx_ao, 1}, {&rt_ssfx_il, 1}, {&rt_ssfx_sss, 1},
+		{&rt_ssfx_pos_special, 1}, {&rt_ssfx_accum, 1}, {&rt_ssfx_ssr, 1}, {&rt_ssfx_water, 1}, {&rt_ssfx_ao, 1}, {&rt_ssfx_il, 1}, {&rt_ssfx_sss, 1},
 		{&rt_ssfx_sss_ext, 1}, {&rt_ssfx_sss_ext2, 1}, {&rt_ssfx_sss_tmp, 1}, {&rt_ssfx_bloom_emissive, 1},
 		{&rt_ssfx_volumetric, 8}, {&rt_ssfx_volumetric_tmp, 8}, {&rt_ssfx_rain, 8}, {&rt_ssfx_prevPos, 1},
 		{&rt_Generic_0_r, 1}, {&rt_Generic_1_r, 1}, {&rt_Generic_2, 1},
@@ -101,9 +130,20 @@ void CRenderTarget::invalidate_temporal_history()
 	const FLOAT clear_color[4] = { 0.f, 0.f, 0.f, 0.f };
 	HW.pContext->ClearRenderTargetView(rt_ssfx_prev_frame->pRT, clear_color);
 	HW.pContext->ClearRenderTargetView(rt_ssfx_prevPos->pRT, clear_color);
+	HW.pContext->ClearRenderTargetView(rt_ssfx_ao->pRT, clear_color);
+	if (rt_ssfx_sss)
+	{
+		const FLOAT unshadowed[4] = { 1.f, 1.f, 1.f, 1.f };
+		HW.pContext->ClearRenderTargetView(rt_ssfx_sss->pRT, unshadowed);
+		HW.pContext->ClearRenderTargetView(rt_ssfx_sss_ext->pRT, unshadowed);
+		HW.pContext->ClearRenderTargetView(rt_ssfx_sss_ext2->pRT, unshadowed);
+		HW.pContext->ClearRenderTargetView(rt_ssfx_sss_tmp->pRT, unshadowed);
+	}
 	HW.pContext->ClearRenderTargetView(rt_ssfx_motion_vectors->pRT, clear_color);
 	HW.pContext->ClearRenderTargetView(rt_ssfx_taa->pRT, clear_color);
 	HW.pContext->ClearRenderTargetView(rt_ssfx_accum->pRT, clear_color);
+	if (rt_upscaled_pos_pv) HW.pContext->ClearRenderTargetView(rt_upscaled_pos_pv->pRT, clear_color);
+	if (rt_upscaled_data_pv) HW.pContext->ClearRenderTargetView(rt_upscaled_data_pv->pRT, clear_color);
 }
 
 bool CRenderTarget::pp_source_is_generic() const
@@ -669,6 +709,24 @@ CRenderTarget::CRenderTarget()
 
 		// Screen Space Shaders Stuff
 		rt_ssfx_taa.create(r2_RT_ssfx_taa, dw, dh, D3DFMT_A16B16G16R16F, SampleCount); // Temp RT
+		if (RImplementation.o.ssfx_pos_upscale)
+		{
+			rt_upscaled_pos.create(r2_RT_upscaled_pos, dw, dh, D3DFMT_A16B16G16R16F);
+			rt_upscaled_heat.create(r2_RT_upscaled_heat, dw, dh, D3DFMT_A8R8G8B8);
+			rt_upscaled_pos_pv.create(r2_RT_upscaled_pos_pv, dw, dh, D3DFMT_A16B16G16R16F);
+			rt_upscaled_data_pv.create(r2_RT_upscaled_data_pv, dw, dh, D3DFMT_A8R8G8B8);
+			rt_ssfx_hud_position.create(r2_RT_ssfx_hud_position, dw, dh, D3DFMT_A16B16G16R16F);
+			rt_ssfx_hud_depth.create("$user$quark_ssfx_hud_depth", dw, dh, D3DFMT_D24S8);
+			if (RImplementation.o.dx10_msaa)
+			{
+				rt_ssfx_resolved_pos.create(r2_RT_ssfx_resolved_pos, dw, dh, D3DFMT_A16B16G16R16F);
+				rt_ssfx_resolved_heat.create(r2_RT_ssfx_resolved_heat, dw, dh, D3DFMT_A8R8G8B8);
+				rt_ssfx_resolved_mv.create(r2_RT_ssfx_resolved_mv, dw, dh, D3DFMT_A16B16G16R16F);
+			}
+			const FLOAT zero[4] = {};
+			HW.pContext->ClearRenderTargetView(rt_upscaled_pos_pv->pRT, zero);
+			HW.pContext->ClearRenderTargetView(rt_upscaled_data_pv->pRT, zero);
+		}
 
 		if (RImplementation.o.dx11_hdr10)
 			rt_ssfx_prev_frame.create(r2_RT_ssfx_prev_frame, dw, dh, D3DFMT_A16B16G16R16F); // Temp RT
@@ -718,7 +776,22 @@ CRenderTarget::CRenderTarget()
 		rt_ssfx_volumetric.create(r2_RT_ssfx_volumetric, w / 8.0f, h / 8.0f, D3DFMT_A16B16G16R16F); // Volumetric
 		rt_ssfx_volumetric_tmp.create(r2_RT_ssfx_volumetric_tmp, w / 8.0f, h / 8.0f, D3DFMT_A16B16G16R16F); // Volumetric
 		rt_ssfx_rain.create(r2_RT_ssfx_rain, w / 8.0f, h / 8.0f, D3DFMT_A8R8G8B8); // Rain refraction buffer
-		rt_ssfx_water_waves.create(r2_RT_ssfx_water_waves, 512, 512, D3DFMT_A8R8G8B8); // Water Waves
+		if (RImplementation.o.ssfx_wave_build)
+		{
+			rt_ssfx_water_waves.create(r2_RT_ssfx_water_waves, 256, 256, D3DFMT_A8R8G8B8, 0);
+			rt_ssfx_water_waves_tmp.create(r2_RT_ssfx_water_waves_tmp, 256, 256, D3DFMT_A8R8G8B8);
+		}
+		else
+			rt_ssfx_water_waves.create(r2_RT_ssfx_water_waves, 512, 512, D3DFMT_A8R8G8B8);
+		if (RImplementation.o.ssfx_ripples)
+		{
+			rt_ssfx_rain_ripples_prev.create(r2_RT_ssfx_rain_ripples_prev, 512, 512, D3DFMT_G16R16F);
+			rt_ssfx_rain_ripples.create(r2_RT_ssfx_rain_ripples, 512, 512, D3DFMT_A16B16G16R16F, 0);
+		}
+		if (RImplementation.o.ssfx_special_pos)
+			rt_ssfx_pos_special.create(r2_RT_ssfx_pos_special, w, h, D3DFMT_A16B16G16R16F);
+		if (RImplementation.o.ssfx_terrain_build)
+			rt_ssfx_terrain_height.create(r2_RT_ssfx_terrain_h, 2048, 2048, D3DFMT_A8R8G8B8, 0);
 
 		rt_ssfx_prevPos.create(r2_RT_ssfx_prevPos, w, h, D3DFMT_A16B16G16R16F, SampleCount);
 
@@ -827,6 +900,21 @@ CRenderTarget::CRenderTarget()
 		s_ssfx_motion_blur_pp.create(&b, "ssfx_motion_blur");
 	}
 	s_ssfx_taa.create(b_ssfx_taa, "ssfx_taa"); // SSS TAA
+	if (RImplementation.o.ssfx_pos_upscale)
+	{
+		if (FS.exist("$game_shaders$", "r3\\ssfx_3dss_mask.s") &&
+			FS.exist("$game_shaders$", "r3\\ssfx_3dss_mask.vs") &&
+			FS.exist("$game_shaders$", "r3\\ssfx_3dss_mask.ps") &&
+			FS.exist("$game_shaders$", "r3\\ssfx_3dss_border.s") &&
+			FS.exist("$game_shaders$", "r3\\ssfx_3dss_border.ps"))
+		{
+			rt_ssfx_3dssmask.create("$user$3dssmask", rt_ssfx_hud_position->dwWidth, rt_ssfx_hud_position->dwHeight, D3DFMT_L8);
+			s_ssfx_3dss_mask.create("ssfx_3dss_mask");
+			s_ssfx_3dss_edge.create("ssfx_3dss_border");
+		}
+		CBlender_ssfx_upscale_pos blender;
+		s_ssfx_upscale_pos.create(&blender, "ssfx_upscale_pos");
+	}
 	{
 		CBlender_ssfx_taa b(true);
 		s_ssfx_taa_pp.create(&b, "ssfx_taa");
@@ -842,7 +930,8 @@ CRenderTarget::CRenderTarget()
 	s_ssfx_volumetric_blur.create(b_ssfx_volumetric_blur, "ssfx_volumetric_blur"); // Volumetric Blur
 	
 	s_ssfx_water_ssr.create("ssfx_water_ssr"); // Water SSR
-	s_ssfx_water.create("ssfx_water"); // Water
+	if (RImplementation.o.ssfx_special_pos)
+		s_ssfx_special_pos.create("ssfx_special_pos");
 	s_ssfx_water_blur.create(b_ssfx_water_blur, "ssfx_water_blur"); // Water
 
 	s_ssfx_ao.create(b_ssfx_ao, "ssfx_ao"); // SSR
@@ -865,7 +954,6 @@ CRenderTarget::CRenderTarget()
 
 		u32 size = RImplementation.o.smapsize;
 		rt_smap_depth.create(r2_RT_smap_depth, size, size, depth_format);
-		rt_smap_far.create(r2_RT_smap_far, size, size, depth_format);
 
 		// Light shadow cache page (+two atlases of VRAM). Created only together with
 		// the passes that clear its slots and copy them to the atlas; without them

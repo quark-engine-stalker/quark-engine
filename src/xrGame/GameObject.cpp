@@ -1126,7 +1126,10 @@ void CGameObject::shedule_Update(u32 dt)
 	if (!g_dedicated_server)
 	{
 		extern ENGINE_API BOOL mt_Scheduler;
-		if (mt_Scheduler && static_cast<CGameObject*>(Actor()) == this)
+		// Off-hand device callbacks change HUD bones. Complete them before the
+		// detector's UpdateCL and pose evaluation, never alongside rendering.
+		if (mt_Scheduler && static_cast<CGameObject*>(Actor()) == this &&
+			!(g_player_hud && g_player_hud->attached_item(1)))
 			Level().note_actor_script_update(dt); // CLevel::flush_saved_sounds, on the frame job
 		else
 			CScriptBinder::shedule_Update(dt);

@@ -19,6 +19,8 @@ private:
 	u32 dwAccumulatorClearMark;
 	bool m_postprocessSourceGeneric;
 	bool m_temporal_history_valid;
+	Fmatrix m_saved_viewproj, m_saved_inv_view, m_prev_to_curr;
+	Fvector3 m_saved_position;
 public:
 	enum eStencilOptimizeMode
 	{
@@ -170,7 +172,7 @@ public:
 	ref_rt rt_smap_surf; // 32bit,		color
 	ref_rt rt_smap_depth; // 24(32) bit,	depth
 	ref_rt rt_smap_depth_minmax; //	is used for min/max sm
-	ref_rt rt_smap_far; // the far sun cascade, drawn every other frame and accumulated from here in between
+	ref_rt rt_sun_depth[3];
 	// Light shadow cache page (same size and format as rt_smap_depth, kept across
 	// frames): static casters of light faces, cleared and copied to the atlas by slot.
 	ref_rt rt_smap_cache;
@@ -198,6 +200,16 @@ public:
 	ref_rt rt_ssfx_ssr;
 	ref_rt rt_ssfx_water;
 	ref_rt rt_ssfx_water_waves;
+	ref_rt rt_ssfx_water_waves_tmp;
+	ref_rt rt_ssfx_rain_ripples;
+	ref_rt rt_ssfx_rain_ripples_prev;
+	ref_rt rt_ssfx_pos_special;
+	ref_rt rt_ssfx_terrain_height;
+	ref_shader s_ssfx_special_pos;
+	ref_shader s_ssfx_terrain;
+	bool terrain_dirty = false;
+	void load_level_shaders();
+	void phase_ssfx_surface_data();
 	ref_rt rt_ssfx_ao;
 	ref_rt rt_ssfx_il;
 
@@ -225,6 +237,10 @@ public:
 	ref_rt rt_ssfx_bloom_tmp4_2;
 
 	ref_rt rt_ssfx_taa;
+	ref_rt rt_upscaled_pos, rt_upscaled_heat, rt_upscaled_pos_pv, rt_upscaled_data_pv;
+	ref_shader s_ssfx_3dss_mask, s_ssfx_3dss_edge;
+	ref_rt rt_ssfx_hud_position, rt_ssfx_hud_depth;
+	ref_rt rt_ssfx_resolved_pos, rt_ssfx_resolved_heat, rt_ssfx_resolved_mv;
 	ref_rt rt_ssfx_prev_frame;
 	ref_rt rt_ssfx_motion_vectors;
 
@@ -323,6 +339,8 @@ private:
 	ref_shader s_ssfx_motion_blur;
 	ref_shader s_ssfx_motion_blur_pp;
 	ref_shader s_ssfx_taa;
+	ref_shader s_ssfx_upscale_pos;
+	ref_rt rt_ssfx_3dssmask;
 	ref_shader s_ssfx_taa_pp;
 	ref_shader s_ssfx_rain;
 	ref_shader s_ssfx_bloom;
@@ -484,6 +502,7 @@ public:
 	const ref_rt& pp_target() const;
 	void pp_swap();
 	void invalidate_temporal_history();
+	void prepare_ssfx_history();
 	BOOL u_DBT_enable(float zMin, float zMax);
 	void u_DBT_disable();
 	void phase_sunshafts();
@@ -521,6 +540,7 @@ public:
 
 	// SSS Stuff
 	void phase_ssfx_taa();
+	void phase_ssfx_upscale_pos();
 	void phase_ssfx_motion_blur();
 	void phase_ssfx_fog_scattering();
 	void phase_ssfx_rain(); // Bloom PP

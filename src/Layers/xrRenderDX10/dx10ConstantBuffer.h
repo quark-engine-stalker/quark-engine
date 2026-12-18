@@ -29,6 +29,7 @@ public:
 	bool seta(R_constant* C, R_constant_load& L, u32 e, const Fmatrix& A);
 	bool seta(R_constant* C, R_constant_load& L, u32 e, const Fvector4& A);
 	bool SetData(R_constant_load& L, u32 relativeOffset, const void* data, u32 dataSize);
+	bool SetBytes(R_constant_load& L, const void* data, u32 dataSize);
 
 	void* AccessDirect(R_constant_load& L, u32 DataSize);
 

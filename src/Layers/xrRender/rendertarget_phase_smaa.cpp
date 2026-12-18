@@ -1,5 +1,54 @@
 #include "stdafx.h"
 
+void CRenderTarget::phase_ssfx_upscale_pos()
+{
+	PIX_EVENT(phase_ssfx_upscale_pos);
+	const FLOAT zero[4] = {};
+	HW.pContext->ClearRenderTargetView(rt_ssfx_hud_position->pRT, zero);
+	HW.pContext->ClearDepthStencilView(rt_ssfx_hud_depth->pZRT,
+		D3D_CLEAR_DEPTH | D3D_CLEAR_STENCIL, 1.f, 0);
+	u_setrt(rt_ssfx_hud_position, nullptr, nullptr, nullptr, rt_ssfx_hud_depth->pZRT);
+	RCache.set_CullMode(CULL_CCW);
+	RCache.set_Stencil(FALSE);
+	RCache.set_ColorWriteEnable();
+	RImplementation.r_dsgraph_render_hud_fullres();
+	// Zero HUD depth inside the lens so thermal shading uses world normals.
+	if (scope_3D_fake_enabled && rt_ssfx_3dssmask && RImplementation.mapScopeHUDSorted.size())
+		RImplementation.r_dsgraph_render_scope_mask(false);
+
+	if (!need_motion_vectors())
+		HW.pContext->ClearRenderTargetView(rt_ssfx_motion_vectors->pRT, zero);
+	if (RImplementation.o.dx10_msaa)
+	{
+		HW.pContext->ResolveSubresource(rt_ssfx_resolved_pos->pSurface, 0, rt_Position->pSurface, 0,
+			DXGI_FORMAT_R16G16B16A16_FLOAT);
+		HW.pContext->ResolveSubresource(rt_ssfx_resolved_heat->pSurface, 0, rt_Heat->pSurface, 0,
+			DXGI_FORMAT_R8G8B8A8_UNORM);
+		HW.pContext->ResolveSubresource(rt_ssfx_resolved_mv->pSurface, 0, rt_ssfx_motion_vectors->pSurface, 0,
+			DXGI_FORMAT_R16G16B16A16_FLOAT);
+	}
+
+	const float w = float(Device.dwWidth), h = float(Device.dwHeight);
+	const u32 color = color_rgba(0, 0, 0, 255);
+	for (u32 pass = 0; pass != 2; ++pass)
+	{
+		if (pass == 0) u_setrt(rt_upscaled_pos, rt_upscaled_heat, nullptr, nullptr);
+		else u_setrt(rt_upscaled_pos_pv, rt_upscaled_data_pv, nullptr, nullptr);
+		RCache.set_CullMode(CULL_NONE);
+		RCache.set_Stencil(FALSE);
+		u32 offset;
+		FVF::TL* pv = (FVF::TL*)RCache.Vertex.Lock(4, g_combine->vb_stride, offset);
+		pv->set(0, h, EPS_S, 1.f, color, 0.f, 1.f); ++pv;
+		pv->set(0, 0, EPS_S, 1.f, color, 0.f, 0.f); ++pv;
+		pv->set(w, h, EPS_S, 1.f, color, 1.f, 1.f); ++pv;
+		pv->set(w, 0, EPS_S, 1.f, color, 1.f, 0.f); ++pv;
+		RCache.Vertex.Unlock(4, g_combine->vb_stride);
+		RCache.set_Element(s_ssfx_upscale_pos->E[pass]);
+		RCache.set_Geometry(g_combine);
+		RCache.Render(D3DPT_TRIANGLELIST, offset, 0, 4, 0, 2);
+	}
+}
+
 
 void CRenderTarget::phase_smaa()
 {
@@ -154,7 +203,6 @@ void CRenderTarget::phase_ssfx_taa()
 
 	// Accumulate
 	HW.pContext->CopyResource(rt_ssfx_prev_frame->pSurface, dest_rt->pSurface);
-	m_temporal_history_valid = true;
 
 	// Sharpening phase
 	u_setrt(rt_Generic_0, nullptr, nullptr, nullptr);

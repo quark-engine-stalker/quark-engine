@@ -148,6 +148,7 @@
     <ClInclude Include="IPhysicsGeometry.h" />
     <ClInclude Include="IPhysicsShell.h" />
     <ClInclude Include="IRenderable.h" />
+    <ClInclude Include="shader_bus.h" />
     <ClInclude Include="ISheduled.h" />
     <ClInclude Include="LightAnimLibrary.h" />
     <ClInclude Include="line_editor.h" />
@@ -258,6 +259,7 @@
     <ClCompile Include="mods_info.cpp" />
     <ClCompile Include="interp.cpp" />
     <ClCompile Include="IRenderable.cpp" />
+    <ClCompile Include="shader_bus.cpp" />
     <ClCompile Include="ISheduled.cpp" />
     <ClCompile Include="LightAnimLibrary.cpp" />
     <ClCompile Include="line_editor.cpp" />

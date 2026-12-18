@@ -101,6 +101,22 @@ namespace luabind { namespace detail
 		bool same_vm(const lua_reference& other) const
 		{ return is_valid() && other.is_valid() && m_vm_token == other.m_vm_token; }
 
+		// A coroutine's suspended stack belongs to lua_resume. Calling an
+		// independently retained callback on that stack can re-enter the same
+		// coroutine while another engine callback tries to resume it.
+		lua_State* callback_state(lua_State* preferred) const
+		{
+			if (!is_valid() || !preferred)
+				return nullptr;
+			lua_State* main = m_vm_token->main_state;
+			if (preferred == main)
+				return main;
+			lua_Debug frame;
+			if (lua_status(preferred) != 0 || !lua_getstack(preferred, 0, &frame))
+				return main;
+			return preferred;
+		}
+
 		int registry_index() const { return is_valid() ? m_ref : LUA_NOREF; }
 
 		bool is_valid() const

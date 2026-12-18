@@ -206,6 +206,7 @@ void CRenderTarget::phase_ssfx_ao()
 
 	//Set pass
 	RCache.set_Element(s_ssfx_ao->E[0]);
+	RCache.set_c("m_prev_to_curr", m_prev_to_curr);
 	RCache.set_c("ao_setup", ps_ssfx_ao);
 
 	RCache.set_c("m_current", Matrix_current);

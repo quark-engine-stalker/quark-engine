@@ -46,6 +46,33 @@ void CBlender_Compile::r_dx10Texture(LPCSTR ResourceName, LPCSTR texture)
 	if (!texture) return;
 	//
 	string256 TexName;
+	// SSS24 names the inputs by pass. QUARK reuses its existing render targets,
+	// including their display-sized surfaces when an upscaler is active.
+	if (dest.ps && !strncmp(texture, "$user$", 6))
+	{
+		LPCSTR ps = dest.ps->cName.c_str();
+		if (!xr_strcmp(ps, "distort") && !xr_strcmp(ResourceName, "s_base") && !xr_strcmp(texture, "$user$scene_aa"))
+			texture = r2_RT_generic0; // render_menu
+		else if ((!_stricmp(ps, "postprocess") || !_stricmp(ps, "postprocess_cm")) &&
+			(!xr_strcmp(ResourceName, "s_base0") || !xr_strcmp(ResourceName, "s_base1")) &&
+			!xr_strcmp(texture, "$user$scene_final"))
+			texture = r2_RT_albedo; // phase_combine writes rt_Color for both duality samples
+		else if (!xr_strcmp(ps, "models_scope_reticle") || !xr_strcmp(ps, "models_scope_reticle_precise"))
+		{
+			// Both legacy and SSS24 reticles must sample the same display-resolution buffers.
+			if (!xr_strcmp(ResourceName, "s_prev_frame") && !xr_strcmp(texture, "$user$scene_final"))
+				texture = "$user$generic_temp";
+			else if (RImplementation.o.ssfx_pos_upscale && !xr_strcmp(ResourceName, "s_position") && !xr_strcmp(texture, r2_RT_generic2))
+				texture = r2_RT_upscaled_pos;
+			else if (RImplementation.o.ssfx_pos_upscale && !xr_strcmp(ResourceName, "s_heat") && !xr_strcmp(texture, r2_RT_heat))
+				texture = r2_RT_upscaled_heat;
+			else if (!RImplementation.o.ssfx_pos_upscale && !xr_strcmp(ResourceName, "s_position") && !xr_strcmp(texture, "$user$upscaled_pos"))
+				texture = r2_RT_generic2;
+			else if (!RImplementation.o.ssfx_pos_upscale && !xr_strcmp(ResourceName, "s_heat") && !xr_strcmp(texture, "$user$upscaled_heat"))
+				texture = r2_RT_heat;
+		}
+	}
+
 	xr_strcpy(TexName, texture);
 	fix_texture_name(TexName);
 

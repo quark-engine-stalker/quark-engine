@@ -1,5 +1,7 @@
 #include "stdafx.h"
+#include "../../xrEngine/shader_bus.h"
 #include "../xrRenderPC_R4/upscaler.h"
+#include <mutex>
 #pragma hdrstop
 
 #pragma warning(push)
@@ -743,6 +745,7 @@ extern Fvector4 ps_ssfx_il;
 extern Fvector4 ps_ssfx_il_setup1;
 extern Fvector4 ps_ssfx_ao;
 extern Fvector4 ps_ssfx_ao_setup1;
+extern Fvector4 ps_ssfx_flowmap_setup;
 extern Fvector4 ps_ssfx_water;
 extern Fvector4 ps_ssfx_water_setup1;
 extern Fvector4 ps_ssfx_water_setup2;
@@ -1015,11 +1018,48 @@ static class ssfx_volumetric : public R_constant_setup
 	}
 }    ssfx_volumetric;
 
+static class ssfx_flowmap_setup : public R_constant_setup
+{
+	void setup(R_constant* C) override
+	{
+		RCache.set_c(C, ps_ssfx_flowmap_setup);
+	}
+} binder_ssfx_flowmap;
+
+static class ssfx_real_resolution : public R_constant_setup
+{
+	void setup(R_constant* C) override
+	{
+		RCache.set_c(C, float(Device.dwWidth), float(Device.dwHeight), 1.f / Device.dwWidth, 1.f / Device.dwHeight);
+	}
+} binder_ssfx_real_resolution;
+
+static class ssfx_upscaling_setup : public R_constant_setup
+{
+	void setup(R_constant* C) override
+	{
+		RCache.set_c(C, upscaler::ssfx_method(), float(upscaler::render_width()) / Device.dwWidth,
+			RImplementation.o.ssfx_taa ? ps_ssfx_taa.x : 0.f, 0.f);
+	}
+} binder_ssfx_upscaling;
+
+static class ssfx_smap_resolution : public R_constant_setup
+{
+	void setup(R_constant* C) override
+	{
+		RCache.set_c(C, float(RImplementation.o.smapsize), 0.f, 0.f, 0.f);
+	}
+} binder_ssfx_smap;
+
 static class ssfx_water : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
-		RCache.set_c(C, ps_ssfx_water);
+		// Older user.ltx files used zero for the unused fourth component.
+		// SSS24 divides its parallax coordinates by this scale.
+		Fvector4 water = ps_ssfx_water;
+		water.w = water.w > 0.f ? _max(water.w, 0.1f) : 1.f;
+		RCache.set_c(C, water);
 	}
 }    ssfx_water;
 
@@ -1171,7 +1211,7 @@ static class ssfx_fTimeDelta : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
-		RCache.set_c(C, Device.fTimeDelta, 0, 0, 0);
+		RCache.set_c(C, Device.fTimeDelta, float(Device.dwFrame), 0, 0);
 	}
 }    ssfx_fTimeDelta;
 
@@ -1337,7 +1377,100 @@ static class vignette_control : public R_constant_setup
 	}
 } vignette_control;
 
-// Standart constant-binding
+class bus_binder : public R_constant_setup
+{
+	ShaderBus::lane* lane;
+
+public:
+	bus_binder(ShaderBus::lane* l) : lane(l)
+	{
+	}
+
+	virtual void setup(R_constant* C)
+	{
+		lane->bound_frame.store(Device.dwFrame, std::memory_order_relaxed);
+		RCache.set_c(C, lane->bound.x, lane->bound.y, lane->bound.z, lane->bound.w);
+	}
+};
+
+// one binder per lane so the pass table dedup, which compares handler pointers, still matches
+static xr_vector<bus_binder*> bus_binders;
+
+// writes the lane's value on a table switch, each drawn object then writes its own
+class bus_object_binder : public R_constant_setup
+{
+	ShaderBus::lane* lane;
+
+public:
+	bus_object_binder(ShaderBus::lane* l) : lane(l)
+	{
+	}
+
+	virtual void setup(R_constant* C)
+	{
+		lane->bound_frame.store(Device.dwFrame, std::memory_order_relaxed);
+		RCache.bus_object.map(C, lane);
+	}
+};
+
+static xr_vector<bus_object_binder*> bus_object_binders;
+
+#if defined(USE_DX10) || defined(USE_DX11)
+// copies every bound row, the setter zeroes declared rows past the last one set
+class bus_row_binder : public R_constant_setup
+{
+	ShaderBus::lane* lane;
+
+public:
+	bus_row_binder(ShaderBus::lane* l) : lane(l)
+	{
+	}
+
+	virtual void setup(R_constant* C)
+	{
+		lane->bound_frame.store(Device.dwFrame, std::memory_order_relaxed);
+		if (lane->rows_bound.empty())
+			RCache.set_c_bytes(C, &lane->bound, sizeof(Fvector4));
+		else
+			RCache.set_c_bytes(C, &lane->rows_bound.front(), u32(lane->rows_bound.size() * sizeof(Fvector4)));
+	}
+};
+
+static xr_vector<bus_row_binder*> bus_row_binders;
+#endif
+
+// Shader compilation may build different materials concurrently.
+static std::mutex bus_binders_mutex;
+
+static const u32 bus_stages[] = { RC_dest_pixel, RC_dest_vertex, RC_dest_geometry, RC_dest_hull, RC_dest_domain, RC_dest_compute };
+
+// declared size in 16 byte rows, the largest over every stage
+static u32 bus_rows(R_constant* C)
+{
+	u32 rows = 1;
+	for (u32 i = 0; i < sizeof(bus_stages) / sizeof(bus_stages[0]); ++i)
+		if (C->destination & bus_stages[i])
+			rows = _max(rows, (C->get_load(bus_stages[i]).size + 15) / 16);
+	return rows;
+}
+
+// the vector binder serves a constant only where every stage declares one float to float4
+static bool bus_fits_vector(R_constant* C)
+{
+	for (u32 i = 0; i < sizeof(bus_stages) / sizeof(bus_stages[0]); ++i)
+	{
+		if (!(C->destination & bus_stages[i]))
+			continue;
+
+		const R_constant_load& L = C->get_load(bus_stages[i]);
+		if (L.cls != RC_1x1 && L.cls != RC_1x2 && L.cls != RC_1x3 && L.cls != RC_1x4)
+			return false;
+		if (L.size > sizeof(Fvector4))
+			return false;
+	}
+	return true;
+}
+
 void CBlender_Compile::SetMapping()
 {
 	// matrices
@@ -1449,6 +1582,10 @@ void CBlender_Compile::SetMapping()
 	r_Constant("ssfx_il_setup2", &ssfx_il_setup1);
 	r_Constant("ssfx_ao_setup", &ssfx_ao);
 	r_Constant("ssfx_ao_setup2", &ssfx_ao_setup1);
+	r_Constant("ssfx_upscaling_setup", &binder_ssfx_upscaling);
+	r_Constant("screen_res_real", &binder_ssfx_real_resolution);
+	r_Constant("m_SMAP_res", &binder_ssfx_smap);
+	r_Constant("ssfx_flowmap_setup", &binder_ssfx_flowmap);
 	r_Constant("ssfx_water", &ssfx_water);
 	r_Constant("ssfx_water_setup1", &ssfx_water_setup1);
 	r_Constant("ssfx_water_setup2", &ssfx_water_setup2);
@@ -1502,6 +1639,89 @@ void CBlender_Compile::SetMapping()
 	r_Constant("fakescope_params1", &binder_fakescope_params);
 	r_Constant("fakescope_params2", &binder_fakescope_ca);
 	r_Constant("fakescope_params3", &binder_fakescope_params3);
+
+	u32 object_lanes = 0;
+	for (u32 it = 0; it < ctable.table.size(); it++)
+	{
+		R_constant* C = &*ctable.table[it];
+		LPCSTR cname = C->name.c_str();
+		if (!cname || 0 != strncmp(cname, "bus_", 4))
+			continue;
+
+		if (C->type != RC_float && C->type != RC_uint)
+		{
+			if (C->type == RC_int || C->type == RC_bool)
+				ShaderBus::refuse(cname, "is an int or bool, a lane binds float or uint only");
+			continue;
+		}
+		// uint lanes always take the byte copy so the raw bits arrive unchanged
+		const bool fits = C->type == RC_float && bus_fits_vector(C);
+		const u32 rows = bus_rows(C);
+
+		// an obj_ lane takes its value from the drawn object
+		const bool object = 0 == strncmp(cname, "bus_obj_", 8);
+		if (object && !fits)
+		{
+			ShaderBus::refuse(cname, "is an object lane, which binds one float to float4 only");
+			continue;
+		}
+		if (object && object_lanes == ShaderBus::max_object_lanes)
+		{
+			ShaderBus::refuse(cname, "is past the 16 object lanes one pass binds");
+			continue;
+		}
+#if defined(USE_DX10) || defined(USE_DX11)
+		if (rows > ShaderBus::max_rows)
+		{
+			ShaderBus::refuse(cname, "is larger than the 4096 rows a lane allows");
+			continue;
+		}
+#else
+		if (!fits)
+		{
+			ShaderBus::refuse(cname, "is an array or matrix, a lane binds one float to float4 only on this renderer");
+			continue;
+		}
+#endif
+
+		ShaderBus::lane* lane = ShaderBus::declare(cname, rows,
+			C->type == RC_uint ? ShaderBus::kind_uint : ShaderBus::kind_float);
+		if (!lane)
+			continue;
+		std::lock_guard<std::mutex> binder_lock(bus_binders_mutex);
+
+		if (object)
+		{
+			++object_lanes;
+			if (bus_object_binders.size() <= lane->index)
+				bus_object_binders.resize(lane->index + 1, nullptr);
+			if (!bus_object_binders[lane->index])
+				bus_object_binders[lane->index] = xr_new<bus_object_binder>(lane);
+
+			C->handler = bus_object_binders[lane->index];
+			continue;
+		}
+
+#if defined(USE_DX10) || defined(USE_DX11)
+		if (!fits)
+		{
+			if (bus_row_binders.size() <= lane->index)
+				bus_row_binders.resize(lane->index + 1, nullptr);
+			if (!bus_row_binders[lane->index])
+				bus_row_binders[lane->index] = xr_new<bus_row_binder>(lane);
+
+			C->handler = bus_row_binders[lane->index];
+			continue;
+		}
+#endif
+
+		if (bus_binders.size() <= lane->index)
+			bus_binders.resize(lane->index + 1, nullptr);
+		if (!bus_binders[lane->index])
+			bus_binders[lane->index] = xr_new<bus_binder>(lane);
+
+		C->handler = bus_binders[lane->index];
+	}
 
 	// other common
 	for (u32 it = 0; it < DEV->v_constant_setup.size(); it++)

@@ -113,6 +113,16 @@ public:
 		if (C->destination & RC_dest_compute) { set_data(C, C->cs, relativeOffset, data, dataSize, BT_Compute); }
 	}
 
+	ICF void set_bytes(R_constant* C, const void* data, u32 bytes)
+	{
+		if (C->destination & RC_dest_pixel) set_bytes(C, C->ps, data, bytes, BT_PixelBuffer);
+		if (C->destination & RC_dest_vertex) set_bytes(C, C->vs, data, bytes, BT_VertexBuffer);
+		if (C->destination & RC_dest_geometry) set_bytes(C, C->gs, data, bytes, BT_GeometryBuffer);
+		if (C->destination & RC_dest_hull) set_bytes(C, C->hs, data, bytes, BT_HullBuffer);
+		if (C->destination & RC_dest_domain) set_bytes(C, C->ds, data, bytes, BT_DomainBuffer);
+		if (C->destination & RC_dest_compute) set_bytes(C, C->cs, data, bytes, BT_Compute);
+	}
+
 	//
 	ICF bool flush()
 	{
@@ -207,6 +217,13 @@ private:
 		dx10ConstantBuffer& Buffer = GetCBuffer(C, BType, buffer_index);
 		if (Buffer.SetData(L, relativeOffset, data, dataSize))
 			MarkDirty(buffer_index, BType);
+	}
+
+	void set_bytes(R_constant* C, R_constant_load& L, const void* data, u32 bytes, BufferType type)
+	{
+		u32 index;
+		dx10ConstantBuffer& buffer = GetCBuffer(C, type, index);
+		if (buffer.SetBytes(L, data, bytes)) MarkDirty(index, type);
 	}
 
 	u32 GetCBufferIndex(R_constant* C, BufferType BType) const;

@@ -285,6 +285,12 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 			N->val.Matrix = *RI.val_pTransform;
 			N->val.se = sh;
 
+			if (RImplementation.o.ssfx_pos_upscale && !RI.val_bCamAttached)
+			{
+				HUDMask_Node* mask = HUDMask.insertInAnyWay(distSQ);
+				mask->val = N->val;
+			}
+
 			if (sh->flags.bEmissive && sh_d)
 			{
 				mapSorted_Node* N = RI.val_bCamAttached ? mapCamAttachedEmissive.insertInAnyWay(distSQ) : mapHUDEmissive.insertInAnyWay(distSQ);

@@ -2,6 +2,20 @@
 
 **English** & [Русский](CHANGELOG.ru.md)
 
+VER 1.5.5 [BUG FIXES]
+
+NEW:
+
+- Added support for Shader Bus 7 [ported from [SSS24-MT](https://github.com/themrdemonized/xray-monolith/tree/SSS24-MT)]
+- Added support for SSS24, including thermal scopes, contact shadows, and Ambient Occlusion [ported from [SSS24-MT](https://github.com/themrdemonized/xray-monolith/tree/SSS24-MT)]
+- Added support for Atmospherics and water shaders
+
+FIXES:
+
+- Fixed a crash when loading a save if an item's parent object is missing due to a removed mod
+- Fixed incorrect engine behavior with certain detectors [turned out to be an engine bug after all]
+- Fixed numerous visual bugs
+
 VER 1.5.4 [BUG FIXES & PERFORMANCE]
 
 NEW:

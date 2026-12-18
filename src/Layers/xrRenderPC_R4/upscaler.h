@@ -22,6 +22,7 @@ u32 render_height();
 // The targets of this session render the scene at its own size
 bool enabled();
 // Added to r__tf_mipbias while enabled: textures keep the sharpness of the display size
+float ssfx_method();
 float mip_bias();
 
 // A console change of the upscaler: applied by apply() at the next frame without a device reset

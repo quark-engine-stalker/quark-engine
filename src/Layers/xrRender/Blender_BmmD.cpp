@@ -73,6 +73,14 @@ void CBlender_BmmD::Compile(CBlender_Compile& C)
 	C.SH->flags.isLandscape = FALSE;
 	string256 mask;
 	strconcat(sizeof(mask), mask, C.L_textures[0].c_str(), "_mask");
+	auto bindTerrainColor = [&]()
+	{
+		if (!RImplementation.o.ssfx_terrain_build)
+			return;
+		string_path path, color;
+		strconcat(sizeof(color), color, C.L_textures[0].c_str(), "_color");
+		C.r_dx10Texture("s_color_texture", FS.exist(path, "$game_textures$", color, ".dds") ? color : "none");
+	};
 	bool z_prepass = ps_r2_ls_flags.test(R2FLAG_TERRAIN_PREPASS);
 	switch (C.iElement)
 	{
@@ -124,6 +132,14 @@ void CBlender_BmmD::Compile(CBlender_Compile& C)
 
 		if (RImplementation.o.ssfx_terrain)
 		{
+			if (RImplementation.o.ssfx_terrain_build)
+			{
+				RImplementation.terrain_textures[0] = oR_Name;
+				RImplementation.terrain_textures[1] = oG_Name;
+				RImplementation.terrain_textures[2] = oB_Name;
+				RImplementation.terrain_textures[3] = oA_Name;
+				C.r_dx10Texture("s_terrain_h", r2_RT_ssfx_terrain_h);
+			}
 			C.r_dx10Texture("s_height_r", strconcat(sizeof(mask), mask, oR_Name, "_height"));
 			C.r_dx10Texture("s_height_g", strconcat(sizeof(mask), mask, oG_Name, "_height"));
 			C.r_dx10Texture("s_height_b", strconcat(sizeof(mask), mask, oB_Name, "_height"));
@@ -133,7 +149,7 @@ void CBlender_BmmD::Compile(CBlender_Compile& C)
 		C.r_dx10Texture("s_puddles_normal", "fx\\water_normal");
 		C.r_dx10Texture("s_puddles_perlin", "fx\\puddles_perlin");
 		C.r_dx10Texture("s_puddles_mask", strconcat(sizeof(mask), mask, C.L_textures[0].c_str(), "_puddles_mask"));
-		C.r_dx10Texture("s_rainsplash", "fx\\water_sbumpvolume");
+		C.r_dx10Texture("s_rainsplash", RImplementation.o.ssfx_ripples ? r2_RT_ssfx_rain_ripples : "fx\\water_sbumpvolume");
 
 		C.r_dx10Sampler("smp_base");
 		C.r_dx10Sampler("smp_linear");
@@ -184,6 +200,7 @@ void CBlender_BmmD::Compile(CBlender_Compile& C)
 			{
 				C.r_dx10Texture("s_lod_texture", "terrain\\default_lod_textures");
 			}
+			bindTerrainColor();
 		}
 
 		//C.r_dx10Texture("s_lmap", C.L_textures[1]);
@@ -210,6 +227,7 @@ void CBlender_BmmD::Compile(CBlender_Compile& C)
 		C.SH->flags.isLandscape = TRUE;
 
 		uber_deffer(C, false, "base", "terrain_low", false, oT2_Name[0] ? oT2_Name : 0, true, z_prepass);
+		bindTerrainColor();
 		if (z_prepass) C.RS.SetRS(D3DRS_ZFUNC, D3DCMP_EQUAL);
 
 		C.r_dx10Sampler("smp_linear");

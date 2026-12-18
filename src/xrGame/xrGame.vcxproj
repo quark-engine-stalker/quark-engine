@@ -1245,6 +1245,7 @@
     <ClInclude Include="screenshot_manager.h" />
     <ClInclude Include="screenshot_server.h" />
     <ClInclude Include="script_attachment_manager.h" />
+    <ClInclude Include="shader_bus_script.h" />
     <ClInclude Include="script_imgui.h" />
     <ClInclude Include="script_imgui_inline.h" />
     <ClInclude Include="script_light_inline.h" />
@@ -3126,6 +3127,10 @@
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
     </ClCompile>
     <ClCompile Include="script_attachment_manager.cpp" />
+    <ClCompile Include="shader_bus_script.cpp">
+      <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
+      <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
+    </ClCompile>
     <ClCompile Include="script_attachment_script.cpp">
       <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>

@@ -1324,7 +1324,7 @@ void CRender::start_sun_casters(CSector* cull_sector)
 	for (u32 cascade = 0; cascade < m_sun_cascades.size() && cascade < SUN_CASCADE_GATHER_COUNT; ++cascade)
 	{
 		SunCascadePrepared& prepared = m_sunPrepared[cascade];
-		if (!prepared.valid || (m_sunFarReuse && cascade == m_sun_cascades.size() - 1))
+		if (!prepared.valid || m_sunReuse[cascade])
 			continue;
 
 		PortalTraverser.traverse(cull_sector, prepared.frustum, prepared.cop, prepared.xform, 0);
@@ -1404,7 +1404,7 @@ void CRender::finish_sun_casters()
 	for (u32 c = 0; c < m_sun_cascades.size() && c < SUN_CASCADE_GATHER_COUNT; ++c)
 	{
 		cascade_frustums[c] = m_sunPrepared[c].frustum;
-		if (m_sunPrepared[c].valid && !(m_sunFarReuse && c == m_sun_cascades.size() - 1))
+		if (m_sunPrepared[c].valid && !m_sunReuse[c])
 			prepared_count = c + 1;
 	}
 
@@ -1524,9 +1524,9 @@ void CRender::submit_sun_cascade_casters(u32 cascade_ind)
 	// The spatial-tree result was gathered once. Preserve the original dynamic
 	// portal-frustum submission semantics so child visuals, script renderables and
 	// GAMMA attachments see the same CFrustum they saw before this optimization.
-	const bool far_crows = m_sunFarCache && cascade_ind == m_sun_cascades.size() - 1;
-	if (far_crows)
-		m_sunFarCrows.clear();
+	const bool save_crows = m_sunUseMap[cascade_ind];
+	if (save_crows)
+		m_sunCrows[cascade_ind].clear();
 	for (u32 i = 0; i < m_sunDynamicCasters.size(); ++i)
 	{
 		SunDynamicCaster& caster = m_sunDynamicCasters[i];
@@ -1547,8 +1547,8 @@ void CRender::submit_sun_cascade_casters(u32 cascade_ind)
 			if (!View->testSphere_dirty(caster.spatial->spatial.sphere.P, caster.spatial->spatial.sphere.R))
 				continue;
 			renderable->renderable_Render();
-			if (far_crows && object && (m_sunFarCrows.empty() || m_sunFarCrows.back() != object->ID()))
-				m_sunFarCrows.push_back(object->ID());
+			if (save_crows && object && (m_sunCrows[cascade_ind].empty() || m_sunCrows[cascade_ind].back() != object->ID()))
+				m_sunCrows[cascade_ind].push_back(object->ID());
 		}
 	}
 
@@ -1568,33 +1568,46 @@ void CRender::start_sun_cascades()
 	if (m_sunShafts)
 		m_sun_cascades[m_sun_cascades.size() - 1].reset_chain = true;
 
-	const float view_dim = float(RImplementation.o.smapsize);
-	Fmatrix viewport = {
-		view_dim / 2.f, 0.0f, 0.0f, 0.0f,
-		0.0f, -view_dim / 2.f, 0.0f, 0.0f,
-		0.0f, 0.0f, 1.0f, 0.0f,
-		view_dim / 2.f, view_dim / 2.f, 0.0f, 1.0f
-	};
-	Fmatrix viewport_inverse;
-	D3DXMatrixInverse((D3DXMATRIX*)&viewport_inverse, 0, (D3DXMATRIX*)&viewport);
-
+	light* sun = (light*)Lights.sun_adapted._get();
+	const bool independent = sun && !o.Tshadows && !o.sunfilter && !Device.m_SecondViewport.IsSVPFrame();
+	static const LPCSTR names[] = {"$user$smap_near", "$user$smap_middle", r2_RT_smap_far};
 	VERIFY(m_sun_cascades.size() <= SUN_CASCADE_GATHER_COUNT);
 	for (u32 i = 0; i < m_sun_cascades.size() && i < SUN_CASCADE_GATHER_COUNT; ++i)
-		prepare_sun_cascade(i, viewport, viewport_inverse);
+	{
+		auto& cached = m_sunCache[i];
+		auto& depth = Target->rt_sun_depth[i];
+		const u32 delay = u32(ps_ssfx_sun_delay[i]);
+		const u32 size = independent && ps_ssfx_sun_resolution[i] > 0 ?
+			clampr(u32(ps_ssfx_sun_resolution[i]), 512u, 4096u) : u32(o.smapsize);
+		m_sunUseMap[i] = independent && (size != o.smapsize || delay != 0);
+		if (m_sunUseMap[i] && (!depth || depth->dwWidth != size))
+		{
+			depth.destroy();
+			depth.create(names[i], size, size, Target->rt_smap_depth->fmt);
+			cached.valid = false;
+		}
+		if (!m_sunUseMap[i])
+			cached.valid = false;
 
-	// The far cascade is drawn on one frame and accumulated from its own map on the next one, unless the
-	// view or the sun changed enough for its old fit to miss a part of this view. A scope's second viewport
-	// draws every cascade for its own camera and leaves the far map alone.
-	const u32 far_cascade = u32(m_sun_cascades.size() - 1);
-	light* sun = (light*)Lights.sun_adapted._get();
-	const SunFarCache& F = m_sunFar;
-	m_sunFarCache = Target->rt_smap_far && sun && far_cascade > 0 &&
-		far_cascade < SUN_CASCADE_GATHER_COUNT && m_sunPrepared[far_cascade].valid && !o.Tshadows && !o.sunfilter &&
-		!Device.m_SecondViewport.IsSVPFrame();
-	m_sunFarReuse = m_sunFarCache && F.valid && F.frame + 1 == Device.dwFrame &&
-		F.size == m_sun_cascades[far_cascade].size && F.reset_chain == m_sun_cascades[far_cascade].reset_chain &&
-		F.camera.distance_to_sqr(Device.vCameraPosition) < 4.f && F.view.dotproduct(Device.vCameraDirection) > 0.9962f &&
-		F.sun.dotproduct(Fvector().set(sun->direction).normalize()) > 0.99985f && _abs(F.fov - Device.fFOV) < 1.f;
+		const float half = float(size) * .5f;
+		Fmatrix viewport = {
+			half, 0, 0, 0, 0, -half, 0, 0, 0, 0, 1, 0, half, half, 0, 1
+		};
+		Fmatrix inverse;
+		D3DXMatrixInverse((D3DXMATRIX*)&inverse, 0, (D3DXMATRIX*)&viewport);
+		prepare_sun_cascade(i, viewport, inverse);
+
+		// A delay is an upper bound. Never reuse a fit after a camera cut,
+		// a changed cascade layout, a device reset or a secondary viewport.
+		const u32 age = Device.dwFrame - cached.frame;
+		m_sunReuse[i] = m_sunUseMap[i] && cached.valid && age > 0 && age <= delay &&
+			m_sunPrepared[i].valid && cached.size == m_sun_cascades[i].size &&
+			cached.reset_chain == m_sun_cascades[i].reset_chain &&
+			cached.camera.distance_to_sqr(Device.vCameraPosition) < 4.f &&
+			cached.view.dotproduct(Device.vCameraDirection) > 0.9962f &&
+			cached.sun.dotproduct(Fvector().set(sun->direction).normalize()) > 0.99985f &&
+			_abs(cached.fov - Device.fFOV) < 1.f;
+	}
 
 	start_sun_casters(m_sunLargestSector);
 }
@@ -1608,7 +1621,6 @@ void CRender::render_sun_cascades()
 		start_sun_cascades();
 	parts.next("grass for the shadows");
 	m_sunStarted = false;
-	const u32 far_cascade = u32(m_sun_cascades.size() - 1);
 
 	// Details already use shader-compatible pseudo-instancing (up to hw_BatchSize
 	// instances per draw). Give that renderer the same prepared caster frustums so
@@ -1622,7 +1634,7 @@ void CRender::render_sun_cascades()
 		{
 			if (static_cast<float>(i) > ps_ssfx_grass_shadows.x)
 				break;
-			if (!m_sunPrepared[i].valid || (m_sunFarReuse && i == far_cascade))
+			if (!m_sunPrepared[i].valid || m_sunReuse[i])
 				continue;
 			detail_frustums[i] = &m_sunPrepared[i].frustum;
 			detail_cascade_count = i + 1;
@@ -1661,7 +1673,7 @@ void CRender::render_sun_cascade(u32 cascade_ind, CSector* cull_sector)
 	g_frame_stats.count(fcSunCascades, 1);
 	const char* const cascade_name = cascade_ind == 0 ? "near cascade" :
 		cascade_ind + 1 == m_sun_cascades.size() ? "far cascade" : "middle cascade";
-	const s32 limit = RImplementation.o.smapsize - 1;
+	const s32 limit = (m_sunUseMap[cascade_ind] ? Target->rt_sun_depth[cascade_ind]->dwWidth : u32(o.smapsize)) - 1;
 	fuckingsun->X.D.minX = 0;
 	fuckingsun->X.D.maxX = limit;
 	fuckingsun->X.D.minY = 0;
@@ -1677,13 +1689,13 @@ void CRender::render_sun_cascade(u32 cascade_ind, CSector* cull_sector)
 	else
 		r_pmask(true, false);
 
-	// The far map takes the place of the shared one from its draw to the end of its accumulation; a reused
+	// The cascade map takes the place of the shared one from its draw to the end of its accumulation; a reused
 	// one is accumulated with the transform it was drawn with.
-	const bool far_map = m_sunFarCache && cascade_ind == m_sun_cascades.size() - 1;
-	const bool far_reuse = far_map && m_sunFarReuse;
-	auto swap_far_map = [this]()
+	const bool cascade_map = m_sunUseMap[cascade_ind];
+	const bool reuse = m_sunReuse[cascade_ind];
+	auto swap_cascade_map = [this, cascade_ind]()
 	{
-		Target->rt_smap_depth->swap(*Target->rt_smap_far);
+		Target->rt_smap_depth->swap(*Target->rt_sun_depth[cascade_ind]);
 		RCache.forget_texture(&*Target->rt_smap_depth->pTexture);
 	};
 
@@ -1692,18 +1704,19 @@ void CRender::render_sun_cascade(u32 cascade_ind, CSector* cull_sector)
 	{
 		SFrameScope stats_submit_scope(fsSunSubmit);
 		SFrameDetailParts part(fsSunSubmit, cascade_name);
-		if (!far_reuse)
+		if (!reuse)
 			submit_sun_cascade_casters(cascade_ind);
 	}
 
-	if (far_reuse)
+	if (reuse)
 	{
-		g_frame_stats.count(fcSunFarReused, 1);
-		m_sun_cascades[cascade_ind].xform = m_sunFar.xform;
+		if (cascade_ind + 1 == m_sun_cascades.size())
+			g_frame_stats.count(fcSunFarReused, 1);
+		m_sun_cascades[cascade_ind].xform = m_sunCache[cascade_ind].xform;
 		// What its draw does for the game: the objects it shows stay crows (an UpdateCL and a skeleton job on the next
-		// frame), else one seen only by the far cascade beyond CROW_RADIUS2 skips those every frame it is drawn.
+		// frame), else one seen only by this cascade beyond CROW_RADIUS2 skips those every frame it is drawn.
 		if (g_pGameLevel)
-			for (u16 id : m_sunFarCrows)
+			for (u16 id : m_sunCrows[cascade_ind])
 				if (CObject* object = g_pGameLevel->Objects.net_Find(id))
 					object->MakeMeCrow();
 	}
@@ -1717,8 +1730,8 @@ void CRender::render_sun_cascade(u32 cascade_ind, CSector* cull_sector)
 	SFrameDetailParts draw_part(fsSunDraw, cascade_name, &RCache.stat.calls);
 	const u32 stats_calls_before = RCache.stat.calls;
 	const u32 stats_polys_before = RCache.stat.polys;
-	if (far_map)
-		swap_far_map();
+	if (cascade_map)
+		swap_cascade_map();
 	if (bNormal || bSpecial)
 	{
 		Target->phase_smap_direct(fuckingsun, SE_SUN_FAR);
@@ -1732,7 +1745,7 @@ void CRender::render_sun_cascade(u32 cascade_ind, CSector* cull_sector)
 			Details->fade_distance = dm_fade * dm_fade * ps_ssfx_grass_shadows.y;
 			// At r__detail_shadow_scale: the grass into its own smaller map, then the nearer depth of the two into the
 			// cascade's (the static casters stay at full resolution)
-			const bool grass_map = Target->grass_smap();
+			const bool grass_map = Target->rt_smap_depth->dwWidth == o.smapsize && Target->grass_smap();
 			if (grass_map)
 			{
 				Target->u_setrt(Target->rt_smap_surf, NULL, NULL, Target->rt_smap_grass->pZRT);
@@ -1766,7 +1779,7 @@ void CRender::render_sun_cascade(u32 cascade_ind, CSector* cull_sector)
 			r_dsgraph_render_sorted();
 		}
 	}
-	else if (far_map && !far_reuse)
+	else if (cascade_map && !reuse)
 		Target->phase_smap_direct(fuckingsun, SE_SUN_FAR); // no old depth under the new transform
 
 	r_pmask(true, false);
@@ -1774,8 +1787,8 @@ void CRender::render_sun_cascade(u32 cascade_ind, CSector* cull_sector)
 	g_frame_stats.count(fcSunPolys, RCache.stat.polys - stats_polys_before);
 	draw_part.next(nullptr);
 	stats_draw_scope.stop();
-	if (far_map && !far_reuse)
-		m_sunFar = {m_sun_cascades[cascade_ind].xform, Device.vCameraPosition, Device.vCameraDirection,
+	if (cascade_map && !reuse)
+		m_sunCache[cascade_ind] = {m_sun_cascades[cascade_ind].xform, Device.vCameraPosition, Device.vCameraDirection,
 			Fvector().set(fuckingsun->direction).normalize(), Device.fFOV, m_sun_cascades[cascade_ind].size,
 			Device.dwFrame, true, m_sun_cascades[cascade_ind].reset_chain};
 
@@ -1798,8 +1811,8 @@ void CRender::render_sun_cascade(u32 cascade_ind, CSector* cull_sector)
 	else
 		Target->accum_direct_cascade(SE_SUN_FAR, m_sun_cascades[cascade_ind].xform,
 			m_sun_cascades[cascade_ind - 1].xform, m_sun_cascades[cascade_ind].bias);
-	if (far_map)
-		swap_far_map();
+	if (cascade_map)
+		swap_cascade_map();
 
 	RCache.set_xform_world(Fidentity);
 	RCache.set_xform_view(Device.mView);

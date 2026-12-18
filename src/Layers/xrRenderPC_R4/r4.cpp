@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../xrEngine/shader_bus.h"
 #include "upscaler.h"
 #include "r4.h"
 #include "../xrRender/fbasicvisual.h"
@@ -699,6 +700,9 @@ void CRender::create()
 	// Check if SSS shaders exist
 	string_path fn;
 	o.ssfx_core = FS.exist(fn, "$game_shaders$", "r3\\screenspace_common", ".h") ? 1 : 0;
+	o.ssfx_pos_upscale = o.ssfx_core &&
+		FS.exist(fn, "$game_shaders$", "r3\\ssfx_upscale_pos", ".ps") &&
+		FS.exist(fn, "$game_shaders$", "r3\\ssfx_upscale_pos_pack", ".ps");
 	o.ssfx_rain = FS.exist(fn, "$game_shaders$", "r3\\effects_rain_splash", ".ps") ? 1 : 0;
 	o.ssfx_blood = FS.exist(fn, "$game_shaders$", "r3\\effects_wallmark_blood", ".ps") ? 1 : 0;
 	o.ssfx_branches = FS.exist(fn, "$game_shaders$", "r3\\deffer_tree_branch_aref_bump-hq", ".ps") ? 1 : 0;
@@ -707,6 +711,11 @@ void CRender::create()
 	o.ssfx_terrain = FS.exist(fn, "$game_shaders$", "r3\\deffer_terrain_high_flat_d", ".ps") ? 1 : 0;
 	o.ssfx_volumetric = FS.exist(fn, "$game_shaders$", "r3\\ssfx_volumetric_blur", ".ps") ? 1 : 0;
 	o.ssfx_water = FS.exist(fn, "$game_shaders$", "r3\\ssfx_water", ".ps") ? 1 : 0;
+	o.ssfx_wave_build = o.ssfx_water && FS.exist(fn, "$game_shaders$", "r3\\ssfx_water_waves_build.ps");
+	o.ssfx_ripples = FS.exist(fn, "$game_shaders$", "r3\\ssfx_rain_ripples.ps") &&
+		FS.exist(fn, "$game_shaders$", "r3\\ssfx_rain_ripples_build.ps");
+	o.ssfx_special_pos = FS.exist(fn, "$game_shaders$", "r3\\ssfx_special_pos.s") != nullptr;
+	o.ssfx_terrain_build = o.ssfx_terrain && FS.exist(fn, "$game_shaders$", "r3\\ssfx_terrain_build.ps");
 	o.ssfx_ao = FS.exist(fn, "$game_shaders$", "r3\\ssfx_ao", ".ps") ? 1 : 0;
 	o.ssfx_il = FS.exist(fn, "$game_shaders$", "r3\\ssfx_il", ".ps") ? 1 : 0;
 	o.ssfx_sss = FS.exist(fn, "$game_shaders$", "r3\\ssfx_sss", ".ps") ? 1 : 0;
@@ -739,8 +748,10 @@ void CRender::create()
 			requested_samples, 12u * requested_samples);
 	}
 
-	Msg("- Supports SSS UPDATE 23");
+	Msg("- SSS water waves build %u, rain ripples %u, terrain build %u, special position %u",
+		o.ssfx_wave_build, o.ssfx_ripples, o.ssfx_terrain_build, o.ssfx_special_pos);
 	Msg("- SSS CORE INSTALLED %i", o.ssfx_core);
+	Msg("- SSS position/heat reconstruction %u", o.ssfx_pos_upscale);
 	Msg("- SSS HUD SHADER INSTALLED %i", o.ssfx_hud_raindrops);
 	Msg("- SSS MOTION VECTORS SHADER INSTALLED %i", o.ssfx_motionvectors);
 	Msg("- SSS RAIN SHADER INSTALLED %i", o.ssfx_rain);
@@ -904,6 +915,8 @@ void CRender::reset_end()
 	const s32 skinning = m_skinning;
 	m_skinning = -1;
 	Target = xr_new<CRenderTarget>();
+	if (b_loaded)
+		Target->load_level_shaders();
 
 	//AVO: let's reload details while changed details options on vid_restart
 	if (b_loaded && ((dm_current_size != dm_size) || (ps_r__Detail_density != ps_current_detail_density) || (
@@ -1802,6 +1815,9 @@ HRESULT CRender::shader_compile(
 	}
 
 	u32 len = xr_strlen(sh_name);
+	// Atmospherics selects the named float4 input in hashed_alpha.h at 7.
+	defines[def_it++] = {"SHADER_BUS", "7"};
+	sh_name[len++] = '7';
 	// options
 	{
 		xr_sprintf(c_smapsize, "%04d", u32(o.smapsize));

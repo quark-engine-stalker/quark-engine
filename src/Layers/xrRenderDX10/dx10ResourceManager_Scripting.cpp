@@ -35,8 +35,8 @@ public:
 
 	LPCSTR _get_level()
 	{
-		const shared_str level_name = g_pGameLevel->name();
-		return level_name.c_str();
+		const shared_str level_name = g_pGameLevel ? g_pGameLevel->name() : shared_str();
+		return level_name.size() ? level_name.c_str() : "NULL MAP";
 	}
 };
 
@@ -136,6 +136,14 @@ public:
 	adopt_compiler& _o_wmark(bool E)
 	{
 		C->SH->flags.bWmark = E;
+		return *this;
+	}
+
+	// Strict HUD geometry is already queued at display resolution in QUARK.
+	adopt_compiler& _after_upscaling(bool enabled)
+	{
+		if (enabled)
+			C->SH->flags.bStrictB2F = TRUE;
 		return *this;
 	}
 
@@ -420,6 +428,7 @@ void CResourceManager::LS_Load()
 		.def("dx10atoc", &adopt_compiler::_dx10ATOC, return_reference_to<1>())
 		.def("dx10zfunc", &adopt_compiler::_dx10ZFunc, return_reference_to<1>())
 
+		.def("afterupscaling", &adopt_compiler::_after_upscaling, return_reference_to<1>())
 		.def("dx10sampler", &adopt_compiler::_dx10sampler) // returns sampler-object
 		.def("dx10Options", &adopt_compiler::_dx10Options), // returns options-object	
 
@@ -585,6 +594,14 @@ ref_shader CResourceManager::_lua_Create(LPCSTR d_shader, LPCSTR s_textures)
 	}
 
 	// Compile element
+	if (Script::bfIsObjectPresent(LSVM, s_shader, "normal_lod", LUA_TFUNCTION))
+	{
+		C.iElement = 1;
+		C.bDetail = dxRenderDeviceRender::Instance().Resources->m_textures_description.GetDetailTexture(
+			C.L_textures[0], C.detail_texture, C.detail_scaler);
+		S.E[1] = C._lua_Compile(s_shader, "normal_lod");
+	}
+
 	if (Script::bfIsObjectPresent(LSVM, s_shader, "l_point",LUA_TFUNCTION))
 	{
 		C.iElement = 2;

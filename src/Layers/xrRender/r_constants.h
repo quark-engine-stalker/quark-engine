@@ -15,6 +15,7 @@ enum
 	RC_float = 0,
 	RC_int = 1,
 	RC_bool = 2,
+	RC_uint = 3,
 	RC_sampler = 99,
 	//	DX9 shares index for sampler and texture
 	RC_dx10texture = 100,
@@ -98,14 +99,15 @@ struct ECORE_API R_constant_load
 {
 	u16 index; // linear index (pixel)
 	u16 cls; // element class
+	u32 size; // reflected byte size of this variable in the stage
 
-	R_constant_load() : index(u16(-1)), cls(u16(-1))
+	R_constant_load() : index(u16(-1)), cls(u16(-1)), size(0)
 	{
 	};
 
 	IC BOOL equal(R_constant_load& C)
 	{
-		return (index == C.index) && (cls == C.cls);
+		return (index == C.index) && (cls == C.cls) && (size == C.size);
 	}
 };
 
@@ -154,7 +156,8 @@ struct ECORE_API R_constant : public xr_resource
 	IC BOOL equal(R_constant& C)
 	{
 		return (0 == xr_strcmp(name, C.name)) && (type == C.type) && (destination == C.destination) && ps.equal(C.ps) &&
-			vs.equal(C.vs) && samp.equal(C.samp) && handler == C.handler;
+			vs.equal(C.vs) && gs.equal(C.gs) && hs.equal(C.hs) && ds.equal(C.ds) && cs.equal(C.cs) &&
+			samp.equal(C.samp) && handler == C.handler;
 	}
 
 	IC BOOL equal(R_constant* C)

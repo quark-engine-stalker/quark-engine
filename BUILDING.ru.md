@@ -4,13 +4,13 @@
 
 ## Сборка через GitHub Actions
 
-1. Создайте форк [QUARK-ENGINE](https://github.com/quark-engine-stalker/quark-engine). Откройте вкладку **Actions** в своём форке и включите GitHub Actions, если GitHub предложит это сделать
-2. Выберите **Build QUARK-ENGINE**, нажмите **Run workflow**, укажите ветку и запустите сборку. GitHub соберёт QUARK-ENGINE из исходников выбранной ветки вашего форка. SSH и собственные секреты не нужны
-3. После успешной сборки откройте страницу запуска и скачайте архив `QUARK-ENGINE-DX11-AVX-x64-<SHA>` из раздела **Artifacts**. Вместо `<SHA>` в имени указан хеш собранного коммита. Архив хранится 14 дней
+1. Создайте форк [QUARK-ENGINE](https://github.com/quark-engine-stalker/quark-engine). Откройте вкладку **Actions** в своем форке и включите GitHub Actions
+2. Выберите **Build QUARK-ENGINE**, нажмите **Run workflow**, укажите ветку и запустите сборку. GitHub соберет QUARK-ENGINE из исходников выбранной ветки вашего форка
+3. После успешной сборки откройте страницу запуска и скачайте архив `QUARK-ENGINE-DX11-AVX-x64-<SHA>` из раздела **Artifacts**. Вместо `<SHA>` в имени указан хеш собранного коммита
 
-В архиве только `AnomalyDX11AVX.exe` и соответствующий ему `AnomalyDX11AVX.pdb`. Хеши SHA-256 обоих файлов указаны в сводке запуска.
+В архиве только `AnomalyDX11AVX.exe` и соответствующий ему `AnomalyDX11AVX.pdb`
 
-Сборка также запускается автоматически при отправке в `main` изменений в `src/`, `sdk/` или `.github/workflows/build.yml`.
+Сборка также запускается автоматически при отправке в `main` изменений в `src/`, `sdk/` или `.github/workflows/build.yml`
 
 ## Инструменты
 

@@ -98,6 +98,25 @@ IC bool dx10ConstantBuffer::SetData(R_constant_load& L, u32 relativeOffset, cons
 	return UpdateData(static_cast<u16>(offset), data, dataSize);
 }
 
+// Writes only this variable's reflected range, zeroing unwritten rows.
+IC bool dx10ConstantBuffer::SetBytes(R_constant_load& L, const void* data, u32 dataSize)
+{
+	if (!data || L.index > m_uiBufferSize || L.size > m_uiBufferSize - L.index)
+		return false;
+	const u32 copied = _min(dataSize, L.size);
+	bool changed = copied && UpdateData(L.index, data, copied);
+	BYTE* tail = static_cast<BYTE*>(m_pBufferData) + L.index + copied;
+	const u32 rest = L.size - copied;
+	for (u32 i = 0; i < rest; ++i)
+		if (tail[i])
+		{
+			ZeroMemory(tail, rest);
+			m_bChanged = true;
+			return true;
+		}
+	return changed;
+}
+
 // Typed setters already know the shader register width. Keeping it constant
 // avoids classifying the byte count again and calling a variable-size memcpy.
 template <u32 Size>

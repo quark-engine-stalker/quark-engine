@@ -136,6 +136,9 @@ void CRender::level_Load(IReader* fs)
 	mapWater.clear();
 
 	// signal loaded
+	Target->load_level_shaders();
+	for (auto& cache : m_sunCache)
+		cache.valid = false;
 	b_loaded = TRUE;
 }
 
@@ -143,6 +146,11 @@ void CRender::level_Unload()
 {
 	if (0 == g_pGameLevel) return;
 	if (!b_loaded) return;
+	Target->s_ssfx_water.destroy();
+	Target->s_ssfx_terrain.destroy();
+	Target->terrain_dirty = false;
+	for (auto& texture : terrain_textures)
+		texture = nullptr;
 
 	// The static packet cache owns ShaderElements and stores raw D3D pass/state
 	// pointers.  It must be dropped before level visuals and Shaders are

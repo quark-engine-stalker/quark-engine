@@ -111,3 +111,32 @@ void CBlender_ssfx_taa::Compile(CBlender_Compile& C)
 		break;
 	}
 }
+
+void CBlender_ssfx_upscale_pos::Compile(CBlender_Compile& C)
+{
+	IBlender::Compile(C);
+	switch (C.iElement)
+	{
+	case 0:
+		C.r_Pass("stub_screen_space", "ssfx_upscale_pos", FALSE, FALSE, FALSE);
+		C.r_dx10Texture("s_pos", RImplementation.o.dx10_msaa ? r2_RT_ssfx_resolved_pos : r2_RT_P);
+		C.r_dx10Texture("s_pos_prev", r2_RT_upscaled_pos_pv);
+		C.r_dx10Texture("s_heat", RImplementation.o.dx10_msaa ? r2_RT_ssfx_resolved_heat : r2_RT_heat);
+		C.r_dx10Texture("s_data_prev", r2_RT_upscaled_data_pv);
+		C.r_dx10Texture("s_mv", RImplementation.o.dx10_msaa ? r2_RT_ssfx_resolved_mv : r2_RT_ssfx_motion_vectors);
+		C.r_dx10Texture("s_fullres_hud", r2_RT_ssfx_hud_position);
+		C.r_dx10Sampler("smp_base");
+		C.r_dx10Sampler("smp_nofilter");
+		C.r_dx10Sampler("smp_rtlinear");
+		C.r_dx10Sampler("smp_point");
+		C.r_End();
+		break;
+	case 1:
+		C.r_Pass("stub_screen_space", "ssfx_upscale_pos_pack", FALSE, FALSE, FALSE);
+		C.r_dx10Texture("s_pos", r2_RT_upscaled_pos);
+		C.r_dx10Texture("s_data", r2_RT_upscaled_heat);
+		C.r_dx10Sampler("smp_nofilter");
+		C.r_End();
+		break;
+	}
+}

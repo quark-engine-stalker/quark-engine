@@ -41,11 +41,37 @@ void CRenderTarget::DoAsyncScreenshot()
 
 float hclip(float v, float dim) { return 2.f * v / dim - 1.f; }
 
+// Shadows run before light accumulation. AO and the other temporal passes must
+// reuse the same main-view history, even when a scope renders between frames.
+void CRenderTarget::prepare_ssfx_history()
+{
+	if (Device.m_SecondViewport.IsSVPFrame())
+		return;
+
+	if (m_temporal_history_valid)
+	{
+		Matrix_previous.mul(m_saved_viewproj, Device.mInvView);
+		m_prev_to_curr.mul_43(Device.mView, m_saved_inv_view);
+		Position_previous.set(m_saved_position);
+	}
+	else
+	{
+		Matrix_previous.set(Device.mProject);
+		m_prev_to_curr.identity();
+		Position_previous.set(Device.vCameraPosition);
+	}
+	Matrix_current.set(Device.mProject);
+	m_saved_viewproj.set(Device.mFullTransform);
+	m_saved_inv_view.set(Device.mInvView);
+	m_saved_position.set(Device.vCameraPosition);
+}
+
 void CRenderTarget::phase_combine()
 {
 	PIX_EVENT(phase_combine);
 
-	bool ssfx_PrevPos_Requiered = false;
+	bool savePreviousPosition = !Device.m_SecondViewport.IsSVPFrame() && RImplementation.o.ssfx_sss &&
+		(ps_ssfx_sss_quality.z > 0 || ps_ssfx_sss_quality.w > 0);
 	const bool history_reset = !m_temporal_history_valid; // a level transition: the upscaler starts its history anew
 
 	//	TODO: DX10: Remove half poxel offset
@@ -85,36 +111,8 @@ void CRenderTarget::phase_combine()
 			phase_ssao();
 	}
 
-	// Save previus and current matrices
 	Fvector2 m_blur_scale;
 	{
-		static Fmatrix m_saved_viewproj;
-
-		if (!Device.m_SecondViewport.IsSVPFrame())
-		{
-			static Fvector3 saved_position;
-			Position_previous.set(saved_position);
-			if (!m_temporal_history_valid)
-			{
-				// The static locals normally carry one frame of history.  A save/load
-				// transition invalidates that history, so seed it from this camera
-				// instead of projecting the previous level into the new G-buffer.
-				saved_position.set(Device.vCameraPosition);
-				m_saved_viewproj.set(Device.mFullTransform);
-				Position_previous.set(Device.vCameraPosition);
-				Matrix_previous.set(Device.mProject);
-			}
-			else
-			{
-				Matrix_previous.mul(m_saved_viewproj, Device.mInvView);
-			}
-
-			Matrix_current.set(Device.mProject);
-			m_saved_viewproj.set(Device.mFullTransform);
-		}
-
-		if (!RImplementation.o.ssfx_taa || ps_ssfx_taa.x <= 0.f)
-			m_temporal_history_valid = true;
 		float scale = ps_r2_mblur / 2.f;
 		m_blur_scale.set(scale, -scale).div(12.f);
 	}
@@ -130,14 +128,14 @@ void CRenderTarget::phase_combine()
 
 			if (RImplementation.o.ssfx_ao && ps_ssfx_ao.y > 0)
 			{
-				ssfx_PrevPos_Requiered = true;
+				savePreviousPosition = true;
 				phase_ssfx_ao(); // [SSFX] - New AO Phase
 			}
 
 			parts.next("indirect light");
 			if (RImplementation.o.ssfx_il && ps_ssfx_il.y > 0)
 			{
-				ssfx_PrevPos_Requiered = true;
+				savePreviousPosition = true;
 				phase_ssfx_il(); // [SSFX] - New IL Phase
 			}
 		}
@@ -357,7 +355,7 @@ void CRenderTarget::phase_combine()
 	parts.next("reflections (SSR)");
 	if (ssfxSSRActive)
 	{
-		ssfx_PrevPos_Requiered = true;
+		savePreviousPosition = true;
 		phase_ssfx_ssr(); // [SSFX] - New SSR Phase
 	}
 	upscaler::capture_opaque(*this);
@@ -431,9 +429,6 @@ void CRenderTarget::phase_combine()
 
 		g_pGamePersistent->Environment().RenderLast(); // rain/thunder-bolts
 	}
-
-	/*if (ssfx_PrevPos_Requiered)
-		HW.pContext->CopyResource(rt_ssfx_prevPos->pSurface, rt_Position->pSurface);*/
 
 	// Update rt_Generic_temp ( rain and water )
 	if (RImplementation.o.ssfx_glass)
@@ -550,11 +545,10 @@ void CRenderTarget::phase_combine()
 	// The scene is done: the upscaler brings it to the display size, the post-process runs there
 	if (upscaler::enabled())
 	{
-		if (ssfx_PrevPos_Requiered) // rt_Position becomes the display copy
+		if (savePreviousPosition) // rt_Position becomes the display copy
 			HW.pContext->CopyResource(rt_ssfx_prevPos->pSurface, rt_Position->pSurface);
-		ssfx_PrevPos_Requiered = false;
+		savePreviousPosition = false;
 		upscaler::scene_end(*this, history_reset, bDistort);
-		m_temporal_history_valid = true; // phase_ssfx_taa, which sets it, does not run with the upscaler
 
 		// The HUD's sorted geometry (PDA screen, sight glass and reticles) at the display size, as without the upscaler:
 		// at the render size the PDA's text was soft, and DLSS 3 and FSR smeared it (SSS gives it zero motion vectors)
@@ -592,6 +586,8 @@ void CRenderTarget::phase_combine()
 	}
 
 	parts.next("3D scopes");
+	if (RImplementation.o.ssfx_pos_upscale)
+		phase_ssfx_upscale_pos();
 	if (scope_3D_fake_enabled)
 	{
 		phase_3DSSReticle(); // Redotix99: for 3D Shader Based Scopes
@@ -671,8 +667,12 @@ void CRenderTarget::phase_combine()
 		phase_ssfx_taa();
 	}
 
-	if (ssfx_PrevPos_Requiered)
+	if (savePreviousPosition)
 		HW.pContext->CopyResource(rt_ssfx_prevPos->pSurface, rt_Position->pSurface);
+
+	// Only a main view paired with prepare_ssfx_history can seed the next frame.
+	if (!Device.m_SecondViewport.IsSVPFrame())
+		m_temporal_history_valid = true;
 
 	parts.next("final image");
 	// PP enabled ?

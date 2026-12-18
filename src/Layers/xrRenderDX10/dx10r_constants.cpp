@@ -65,6 +65,11 @@ BOOL R_constant_table::parseConstants(ID3DShaderReflectionConstantBuffer* pTable
 		case D3D_SVT_INT:
 			type = RC_int;
 			break;
+		case D3D_SVT_UINT:
+			if (strncmp(name, "bus_", 4))
+				fatal("R_constant_table::parse: unexpected shader variable type.");
+			type = RC_uint;
+			break;
 		default:
 			fatal("R_constant_table::parse: unexpected shader variable type.");
 		}
@@ -211,6 +216,7 @@ BOOL R_constant_table::parseConstants(ID3DShaderReflectionConstantBuffer* pTable
 									? C->vs : C->gs);*/
 			L.index = r_index;
 			L.cls = r_type;
+			L.size = VarDesc.Size;
 			table.push_back(C);
 		}
 		else
@@ -223,6 +229,7 @@ BOOL R_constant_table::parseConstants(ID3DShaderReflectionConstantBuffer* pTable
 									? C->vs : C->gs);*/
 			L.index = r_index;
 			L.cls = r_type;
+			L.size = VarDesc.Size;
 		}
 	}
 	return TRUE;

@@ -393,10 +393,11 @@ namespace luabind
 		bool operator==(const functor<Ret>& rhs) const
 		{
 			if (!ref_.same_vm(rhs.ref_)) return false;
-			pushvalue();
-			rhs.ref_.get(L_);
-			const bool result = lua_equal(L_, -1, -2) != 0;
-			lua_pop(L_, 2);
+			lua_State* L = lua_state();
+			ref_.get(L);
+			rhs.ref_.get(L);
+			const bool result = lua_equal(L, -1, -2) != 0;
+			lua_pop(L, 2);
 			return result;
 		}
 
@@ -407,11 +408,17 @@ namespace luabind
 
 		bool is_valid() const { return ref_.is_valid(); }
 	
-		lua_State* lua_state() const { return L_; }
+		lua_State* lua_state() const
+		{
+			if (!ref_.is_valid() || !L_) return nullptr;
+			// Acquire the VM before inspecting the coroutine's status or stack.
+			detail::prepare_lua_call(L_);
+			return ref_.callback_state(L_);
+		}
 		void pushvalue() const
 		{
-			detail::prepare_lua_call(L_);
-			ref_.get(L_);
+			lua_State* L = lua_state();
+			ref_.get(L);
 		}
 
 		void reset()

@@ -40,9 +40,9 @@ Your CPU must support **AVX**. Install or update the [Microsoft Visual C++ Redis
 4. Copy `AnomalyDX11AVX.exe`, `AnomalyDX11AVX.pdb`, and `nvngx_dlss.dll` to `Anomaly\bin`, replacing the existing files. DLSS only works if `nvngx_dlss.dll` is in the same folder as `AnomalyDX11AVX.exe`
 5. Copy the `gamedata` folder from the archive to the root of your `Anomaly` folder (next to `bin`), replacing the existing files
 6. Open **Anomaly Launcher** through MO2 (Mod Organizer), enable **Support for AVX CPU** and **Delete Shader Cache**, then start the game. The engine will recompile the shaders on the first launch
-7. To open the engine's control panel, type `quark_panel` in the console or press `Fn + F10` for ImGui. The panel includes settings for REFLEX, DLSS, FSR, and more
+7. To open the engine's control panel, type `quark_panel` in the console or press `Fn + F11` for ImGui. The panel includes settings for REFLEX, DLSS, FSR, and more
 
-We recommend keeping the default graphics settings. If you run into any errors, send us a report on Discord and attach the logs from `AppData\Roaming\QUARK-ENGINE\ERROR`.
+We recommend keeping the default graphics settings. If you run into any errors, send us a report on Discord and attach the logs from `AppData\Roaming\QUARK-ENGINE\ERROR`
 
 <p align="center">
   <img src="docs/assets/install-replace.png" alt="Replacing files" width="655">
@@ -65,7 +65,7 @@ quark-engine/
 └── License.txt          # X-Ray distribution terms
 ```
 
-The main build configuration is **`DX11-AVX | x64`**. The [build guide](BUILDING.md) includes the MSBuild command and instructions for building with [GitHub Actions](BUILDING.md#building-with-github-actions).
+The main build configuration is **`DX11-AVX | x64`**. The [build guide](BUILDING.md) includes the MSBuild command and instructions for building with [GitHub Actions](BUILDING.md#building-with-github-actions)
 
 ## Documentation
 
@@ -77,6 +77,5 @@ The main build configuration is **`DX11-AVX | x64`**. The [build guide](BUILDING
 
 ## License and Source Code
 
-The original X-Ray Engine, developed for the S.T.A.L.K.E.R. game series, is the intellectual property of **GSC Game World**. [License.txt](License.txt) sets out the terms for using, modifying, and distributing the source code.
-
-QUARK-ENGINE is an independent, noncommercial project based on [X-Ray Monolith](https://github.com/themrdemonized/xray-monolith). Its goal is to continue developing and improving the engine.
+The original X-Ray Engine, developed for the S.T.A.L.K.E.R. game series, is the intellectual property of **GSC Game World**. The terms of use, modification, and distribution of the source code are defined in [License.txt](License.txt)
+QUARK-ENGINE is an independent, non-commercial project based on [xray-monolith](https://github.com/themrdemonized/xray-monolith), aimed at further developing and improving the engine

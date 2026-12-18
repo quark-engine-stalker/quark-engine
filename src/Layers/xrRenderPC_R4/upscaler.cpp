@@ -10,6 +10,9 @@
 
 #pragma comment(lib, "nvsdk_ngx_d.lib")
 
+extern u32 ps_ssfx_upscaler, ps_ssfx_upscaler_mode, ps_ssfx_preset;
+extern float ps_ssfx_sharpness;
+extern int ps_ssfx_automipmap;
 extern u32 ps_r__upscaler, ps_r__upscaler_mode, ps_r__dlss_model;
 extern float ps_r__fsr_sharpness, ps_r__dlss_sharpness;
 
@@ -135,11 +138,26 @@ bool new_gpu() { return gpu_arch >= NV_GPU_ARCHITECTURE_AD100; } // FP8 tensor c
 
 // The method, model and mode in force. AUTO: RTX 20 and 30 DLSS 4, RTX 40 and newer DLSS 4.5, every other video card
 // (AMD, Intel, a GeForce without DLSS once NGX has said so) FSR 3.1, always at quality.
+bool use_ssfx_settings()
+{
+	return ps_r__upscaler == method_off && ps_ssfx_upscaler != method_off;
+}
+
+float sharpness(float panel)
+{
+	return use_ssfx_settings() ? _min(1.f, ps_ssfx_sharpness) : panel;
+}
+
 void resolve(u32& method, u32& model, u32& m)
 {
 	method = ps_r__upscaler;
 	model = ps_r__dlss_model;
 	m = ps_r__upscaler_mode;
+	if (use_ssfx_settings())
+	{
+		method = ps_ssfx_upscaler;
+		m = ps_ssfx_upscaler_mode;
+	}
 	if (method != method_auto)
 		return;
 	gpu_init();
@@ -164,6 +182,8 @@ NVSDK_NGX_PerfQuality_Value quality(u32 m)
 // transformer (K); DLSS 4.5 the second (M, L at ultra performance: NVIDIA's split), fast only with FP8.
 NVSDK_NGX_DLSS_Hint_Render_Preset preset(u32 model, u32 m)
 {
+	if (use_ssfx_settings())
+		return static_cast<NVSDK_NGX_DLSS_Hint_Render_Preset>(ps_ssfx_preset);
 	switch (model)
 	{
 	case model_dlss3: return NVSDK_NGX_DLSS_Hint_Render_Preset_E;
@@ -442,8 +462,8 @@ bool fsr_dispatch(CRenderTarget& T, CRT& color, CRT& output, bool reset)
 	d.motionVectorScale = {-float(render_w), -float(render_h)}; // as for DLSS
 	d.renderSize = {render_w, render_h};
 	d.upscaleSize = {Device.dwWidth, Device.dwHeight};
-	d.enableSharpening = ps_r__fsr_sharpness > 0.f;
-	d.sharpness = ps_r__fsr_sharpness;
+	d.sharpness = sharpness(ps_r__fsr_sharpness);
+	d.enableSharpening = d.sharpness > 0.f;
 	d.frameTimeDelta = _max(Device.fTimeDelta * 1000.f, 0.1f);
 	d.preExposure = 1.f;
 	d.reset = reset;
@@ -517,7 +537,8 @@ u32 height() { return in_scene ? render_h : Device.dwHeight; }
 u32 render_width() { return on ? render_w : Device.dwWidth; }
 u32 render_height() { return on ? render_h : Device.dwHeight; }
 bool enabled() { return on; }
-float mip_bias() { return on ? log2f(float(render_w) / float(Device.dwWidth)) : 0.f; }
+float ssfx_method() { return on ? (fsr ? 1.f : 2.f) : 0.f; }
+float mip_bias() { return on && (!use_ssfx_settings() || ps_ssfx_automipmap) ? log2f(float(render_w) / float(Device.dwWidth)) : 0.f; }
 
 void request()
 {
@@ -664,8 +685,9 @@ void configure()
 	render_h = h;
 	on = true;
 	state = IRenderDeviceRender::upscaler_active;
-	Msg("* [DLSS] %ux%u -> %ux%u, mode %u, preset %c, created in %u ms", w, h, Device.dwWidth, Device.dwHeight,
-		m, 'A' + int(chosen_preset) - 1, timer.GetElapsed_ms());
+	const char presetName[] = {char('A' + int(chosen_preset) - 1), 0};
+	Msg("* [DLSS] %ux%u -> %ux%u, mode %u, preset %s, created in %u ms", w, h, Device.dwWidth, Device.dwHeight,
+		m, chosen_preset ? presetName : "default", timer.GetElapsed_ms());
 }
 
 void create(CRenderTarget& T)
@@ -824,7 +846,8 @@ void scene_end(CRenderTarget& T, bool history_reset, bool distortion)
 	if (main_view && feature)
 	{
 		PIX_EVENT(DLSS_upscale);
-		const bool sharpen = ps_r__dlss_sharpness > 0.f;
+		const float amount = sharpness(ps_r__dlss_sharpness);
+		const bool sharpen = amount > 0.f;
 		if (sharpen && !dlss_output)
 			dlss_output.create("$user$quark_dlss_output", Device.dwWidth, Device.dwHeight, color.fmt, 1, true);
 		NVSDK_NGX_D3D11_DLSS_Eval_Params eval = {};
@@ -851,7 +874,7 @@ void scene_end(CRenderTarget& T, bool history_reset, bool distortion)
 			// as FSR maps its sharpness: 0..1 is 2..0 stops
 			if (SUCCEEDED(HW.pContext->Map(cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
 			{
-				const float con[4] = {exp2f(2.f * ps_r__dlss_sharpness - 2.f), float(Device.dwWidth), float(Device.dwHeight), 0.f};
+				const float con[4] = {exp2f(2.f * amount - 2.f), float(Device.dwWidth), float(Device.dwHeight), 0.f};
 				memcpy(mapped.pData, con, sizeof(con));
 				HW.pContext->Unmap(cb, 0);
 			}
@@ -914,7 +937,7 @@ void report(IRenderDeviceRender::upscaler_report& out)
 	out.render_h = render_h;
 	out.display_w = Device.dwWidth;
 	out.display_h = Device.dwHeight;
-	out.preset = on && feature ? char('A' + int(chosen_preset) - 1) : 0;
-	out.sharpness = out.used_method == method_dlss ? ps_r__dlss_sharpness : ps_r__fsr_sharpness;
+	out.preset = on && feature && chosen_preset ? char('A' + int(chosen_preset) - 1) : 0;
+	out.sharpness = sharpness(out.used_method == method_dlss ? ps_r__dlss_sharpness : ps_r__fsr_sharpness);
 }
 } // namespace upscaler

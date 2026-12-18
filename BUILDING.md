@@ -4,13 +4,13 @@
 
 ## Building with GitHub Actions
 
-1. Fork [QUARK-ENGINE](https://github.com/quark-engine-stalker/quark-engine). Open the **Actions** tab in your fork and enable GitHub Actions if prompted
-2. Select **Build QUARK-ENGINE**, click **Run workflow**, choose a branch, and start the build. GitHub builds QUARK-ENGINE from the selected branch of your fork. No SSH or custom secrets are required
-3. Once the build succeeds, open the workflow run and download `QUARK-ENGINE-DX11-AVX-x64-<SHA>` from **Artifacts**. The `<SHA>` in the archive name is the hash of the commit used for the build. The archive is available for 14 days
+1. Fork [QUARK-ENGINE](https://github.com/quark-engine-stalker/quark-engine). Open the **Actions** tab in your fork and enable GitHub Actions
+2. Select **Build QUARK-ENGINE**, click **Run workflow**, choose a branch, and start the build. GitHub builds QUARK-ENGINE from the selected branch of your fork
+3. Once the build succeeds, open the workflow run and download `QUARK-ENGINE-DX11-AVX-x64-<SHA>` from **Artifacts**. The `<SHA>` in the archive name is the hash of the commit used for the build
 
-The archive contains only `AnomalyDX11AVX.exe` and its matching `AnomalyDX11AVX.pdb`. The run summary lists the SHA-256 hashes of both files.
+The archive contains only `AnomalyDX11AVX.exe` and its matching `AnomalyDX11AVX.pdb`
 
-Pushes to `main` that change `src/`, `sdk/`, or `.github/workflows/build.yml` also trigger a build.
+Pushes to `main` that change `src/`, `sdk/`, or `.github/workflows/build.yml` also trigger a build
 
 ## Tools
 

@@ -36,12 +36,12 @@ node_modules/
 .env
 .env.*
 
-# GitHub Actions workflows are part of the repository.
+# GitHub Actions workflows are part of the repository
 !/.github/
 !/.github/workflows/
 !/.github/workflows/**
 
-# Required vendor libraries; engine libraries are built from source.
+# Required vendor libraries; engine libraries are built from source
 !/sdk/libraries/x64/*.lib
 !/src/3rd party/stackwalker/lib/StackWalker.lib
 

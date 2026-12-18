@@ -30,3 +30,13 @@ public:
 	explicit CBlender_ssfx_taa(bool useGenericSource = false);
 	virtual ~CBlender_ssfx_taa();
 };
+
+class CBlender_ssfx_upscale_pos : public IBlender
+{
+public:
+	CBlender_ssfx_upscale_pos() { description.CLS = 0; }
+	LPCSTR getComment() override { return "SSS position and heat"; }
+	BOOL canBeDetailed() override { return FALSE; }
+	BOOL canBeLMAPped() override { return FALSE; }
+	void Compile(CBlender_Compile& C) override;
+};

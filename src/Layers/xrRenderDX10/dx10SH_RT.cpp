@@ -110,7 +110,14 @@ void CRT::create(LPCSTR Name, u32 w, u32 h, D3DFORMAT f, u32 SampleCount, bool u
 	ZeroMemory(&desc, sizeof(desc));
 	desc.Width = dwWidth;
 	desc.Height = dwHeight;
-	desc.MipLevels = 1;
+	// Zero samples requests a single-sample color target with a full mip chain.
+	const bool generateMips = SampleCount == 0 && !bUseAsDepth;
+	desc.MipLevels = generateMips ? 0 : 1;
+	if (generateMips)
+	{
+		SampleCount = 1;
+		desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+	}
 	desc.ArraySize = 1;
 	desc.Format = dx10FMT;
 	desc.SampleDesc.Count = SampleCount;

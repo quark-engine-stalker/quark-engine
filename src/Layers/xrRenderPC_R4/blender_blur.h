@@ -95,6 +95,16 @@ public:
 	virtual ~CBlender_ssfx_rain();
 };
 
+class CBlender_ssfx_terrain final : public IBlender
+{
+public:
+	CBlender_ssfx_terrain() { description.CLS = 0; }
+	LPCSTR getComment() override { return "ssfx_terrain_build"; }
+	BOOL canBeDetailed() override { return FALSE; }
+	BOOL canBeLMAPped() override { return FALSE; }
+	void Compile(CBlender_Compile& C) override;
+};
+
 class CBlender_ssfx_water_blur : public IBlender
 {
 public:
