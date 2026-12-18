@@ -56,7 +56,7 @@ It is recommended to leave the graphics settings at their defaults. If you encou
 quark-engine/
 ├── src/                 # Main engine source code
 │   ├── 3rd party/       # Third-party libraries and their source code
-│   └── QUARK ENGINE.sln
+│   └── QUARK-ENGINE.sln
 ├── sdk/                 # Headers, codec sources, and libraries used for linking
 ├── docs/assets/         # README assets and installation illustrations
 ├── licenses/            # License texts for dependencies

@@ -1468,7 +1468,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 		};
 
 		// GAMMA's user.ltx and UI scripts use renderer_r4 as a compatibility
-		// contract, even though QUARK ENGINE no longer offers renderer selection.
+		// contract, even though QUARK-ENGINE no longer offers renderer selection.
 		Console->Execute("renderer renderer_r4");
 		//. InitInput ( );
 		Engine.External.Initialize();

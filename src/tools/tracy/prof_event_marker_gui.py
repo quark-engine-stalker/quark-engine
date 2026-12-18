@@ -8,7 +8,7 @@ the function can close the zone, and every `return <list>` becomes
 `return PROF_EVENT_END(<list>)`: the returned expressions are still evaluated
 inside the zone, and PROF_EVENT_END hands every value back unchanged.
 
-The QUARK engine registers PROF_EVENT_BEGIN/END itself (no gamedata script is
+QUARK-ENGINE registers PROF_EVENT_BEGIN/END itself (no gamedata script is
 needed); without a Tracy build they do nothing, so marked scripts run anywhere.
 """
 

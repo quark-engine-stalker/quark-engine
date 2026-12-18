@@ -68,12 +68,12 @@ BEGIN
         BLOCK "000004b0"
         BEGIN
             VALUE "CompanyName", "GSC Game World"
-            VALUE "FileDescription", "Quark Engine"
+            VALUE "FileDescription", "QUARK-ENGINE"
             VALUE "FileVersion", QUARK_ENGINE_VERSION_STRING
-            VALUE "InternalName", "Quark Engine"
+            VALUE "InternalName", "QUARK-ENGINE"
             VALUE "LegalCopyright", "Copyright 2009 GSC Game World"
             VALUE "OriginalFilename", "AnomalyDX11AVX.exe"
-            VALUE "ProductName", "Quark Engine"
+            VALUE "ProductName", "QUARK-ENGINE"
             VALUE "ProductVersion", QUARK_ENGINE_VERSION_STRING
         END
     END

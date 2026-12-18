@@ -85,7 +85,7 @@ public:
 		if (!args || !*args)
 		{
 			Msg(
-				"* QUARK engine error logging: %s [%s]",
+				"* QUARK-ENGINE error logging: %s [%s]",
 				EngineErrorLogger::IsEnabled() ? "on" : "off",
 				"QUARK-ENGINE/ERROR"
 			);
@@ -93,18 +93,18 @@ public:
 		else if (EQ(args, "on") || EQ(args, "1"))
 		{
 			EngineErrorLogger::SetEnabled(true);
-			Msg("* QUARK engine error logging: on [%s]", "QUARK-ENGINE/ERROR");
+			Msg("* QUARK-ENGINE error logging: on [%s]", "QUARK-ENGINE/ERROR");
 		}
 		else if (EQ(args, "off") || EQ(args, "0"))
 		{
 			EngineErrorLogger::SetEnabled(false);
-			Msg("* QUARK engine error logging: off");
+			Msg("* QUARK-ENGINE error logging: off");
 		}
 		else if (EQ(args, "test"))
 		{
 			if (!EngineErrorLogger::IsEnabled())
 			{
-				Msg("! QUARK engine error logging is disabled");
+				Msg("! QUARK-ENGINE error logging is disabled");
 				return;
 			}
 

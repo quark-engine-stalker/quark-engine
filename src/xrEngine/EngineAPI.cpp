@@ -15,7 +15,7 @@ void __cdecl dummy(void)
 #pragma comment(lib, "nvapi.lib")
 
 #if !defined(STATIC_RENDERER_R4)
-#error QUARK ENGINE supports only the DirectX 11 (R4) renderer
+#error QUARK-ENGINE supports only the DirectX 11 (R4) renderer
 #endif
 
 #pragma comment(lib, "xrRender_R4.lib")
@@ -70,7 +70,7 @@ CEngineAPI::~CEngineAPI()
 
 ENGINE_API bool is_enough_address_space_available()
 {
-	return true; // QUARK ENGINE is 64-bit only.
+	return true; // QUARK-ENGINE is 64-bit only.
 }
 
 void CEngineAPI::Initialize(void)

@@ -10,7 +10,7 @@ namespace discord { class Activity; }
 namespace quark_discord
 {
 inline constexpr char application_id[] = "1558958662918078576";
-inline constexpr char application_name[] = "Quark Engine";
+inline constexpr char application_name[] = "QUARK-ENGINE";
 inline constexpr char community_url[] = "https://discord.com/invite/X7GRYsNNEc";
 
 // Local IPC transport. All methods, including destruction, belong to the

@@ -1,17 +1,25 @@
-# Сборка Quark Engine
+# Сборка QUARK-ENGINE
 
 [English](BUILDING.md) · **Русский**
+
+## Сборка на GitHub
+
+1. Создайте форк [QUARK-ENGINE](https://github.com/quark-engine-stalker/quark-engine). Во вкладке **Actions** своего форка включите workflows, если GitHub предложит это сделать.
+2. Выберите **Build QUARK-ENGINE → Run workflow**, укажите ветку и запустите сборку. GitHub соберёт исходники выбранного коммита в вашем форке. SSH и собственные секреты не нужны.
+3. Откройте успешный запуск, проверьте коммит и скачайте архив **QUARK-ENGINE-DX11-AVX-x64-…** из раздела **Artifacts**. Внутри находятся EXE и соответствующий PDB. Хеши SHA-256 обоих файлов указаны в сводке запуска. Архив хранится 14 дней.
+
+Сборка также запускается автоматически при отправке в `main` изменений в `src/`, `sdk/` или `.github/workflows/build.yml`. Создание форка само по себе сборку не запускает.
 
 ## Инструменты
 
 - Windows x64.
-- Visual Studio 2022 с workload **Desktop development with C++**.
-- **MSVC v143**, x64/x86 build tools; проекты используют этот toolset.
+- Visual Studio 2026 с workload **Desktop development with C++**.
+- **MSVC v145**, x64/x86 build tools; проекты используют этот toolset.
 - Windows 10/11 SDK.
-- Компоненты **C++ ATL** и **C++ MFC** для v143.
+- Компоненты **C++ ATL** и **C++ MFC** для v145.
 - Git — для получения и обновления исходников.
 
-Подготовленный набор проверен сборкой `DX11-AVX | x64` на MSVC v143 **14.30.30705** и Windows SDK **10.0.26100.0**. При проверке использовался MSBuild из Visual Studio 2026 Insiders с установленным toolset v143; переключение проектов на другой toolset не требовалось.
+Версии для локальной сборки указаны в [src/MsvcToolset.props](src/MsvcToolset.props). Используйте MSVC **14.52.37025**.
 
 В этой копии исходников библиотеки vendored: дополнительный `git submodule update` не требуется. LuaJIT, OpenAL Soft, LuaBind, ODE и кодеки, для которых включены проекты, собираются из исходников. Необходимые готовые библиотеки для линковки находятся в `sdk/libraries/x64` и `src/3rd party/stackwalker/lib`.
 
@@ -24,7 +32,7 @@ cd quark-engine
 
 ## Через Visual Studio
 
-1. Откройте **`src/QUARK ENGINE.sln`**.
+1. Откройте **`src/QUARK-ENGINE.sln`**.
 2. Выберите **`DX11-AVX`** и платформу **`x64`**.
 3. Соберите solution целиком: **Build → Build Solution**.
 
@@ -32,10 +40,10 @@ cd quark-engine
 
 ## Через MSBuild
 
-Откройте **Developer PowerShell for VS 2022** в корне репозитория:
+Откройте **Developer PowerShell for VS 2026** в корне репозитория:
 
 ```powershell
-msbuild "src\QUARK ENGINE.sln" /t:Build /p:Configuration=DX11-AVX /p:Platform=x64 /m:4 /p:CL_MPCount=4
+msbuild "src\QUARK-ENGINE.sln" /t:Build /p:Configuration=DX11-AVX /p:Platform=x64 /p:PlatformToolset=v145 /m:4 /p:CL_MPCount=4
 ```
 
 Число параллельных процессов можно изменить с учётом доступной памяти. Для повторной сборки используйте ту же команду; для полной пересборки замените `/t:Build` на `/t:Rebuild`.
@@ -60,7 +68,7 @@ _build/_game/bin_dbg/AnomalyDX11AVX.pdb
 Отдельная сборка для профилирования движка и Lua-скриптов в [Tracy](https://github.com/wolfpld/tracy) 0.14.1. Клиент Tracy находится в `src/3rd party/tracy` и подключается только в этой сборке, в обычном `.exe` его нет. Собирается только через MSBuild:
 
 ```powershell
-msbuild "src\QUARK ENGINE.sln" /t:Build /p:Configuration=DX11-AVX /p:Platform=x64 /p:QuarkTracy=true /m:4 /p:CL_MPCount=4
+msbuild "src\QUARK-ENGINE.sln" /t:Build /p:Configuration=DX11-AVX /p:Platform=x64 /p:PlatformToolset=v145 /p:QuarkTracy=true /m:4 /p:CL_MPCount=4
 ```
 
 Результат:

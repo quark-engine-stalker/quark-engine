@@ -99,7 +99,7 @@ bool is_routine_lua_gc_sample(const char* line)
 bool is_startup_log_noise(const char* line)
 {
 	return line[strspn(line, " \t\r")] == 0 ||
-		starts_with(line, "Quark Engine v") ||
+		starts_with(line, "QUARK-ENGINE v") ||
 		strcmp(line, "SOUND: OpenAL: enumerate devices...") == 0 ||
 		starts_with(line, "SOUND: OpenAL: system default SndDevice name is ") ||
 		strcmp(line, "SOUND: OpenAL: All available devices:") == 0 ||

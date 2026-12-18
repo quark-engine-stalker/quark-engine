@@ -1,6 +1,6 @@
 # Micro-benchmarks
 
-Standalone, engine-independent programs. They are **not** part of `QUARK ENGINE.sln`
+Standalone, engine-independent programs. They are **not** part of `QUARK-ENGINE.sln`
 and are not built with the game. Each one re-implements the data structure and loop of a
 past engine optimization in a few lines, checks that the optimized variant keeps the
 original semantics (prints `...=PASS` / `...=FAIL`), and then compares old and new timing.

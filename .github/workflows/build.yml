@@ -1,0 +1,63 @@
+name: Build QUARK-ENGINE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'sdk/**'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - name: Check out the selected commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build DX11-AVX x64
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio with C++ tools is required.' }
+
+          # Use the same toolset for the engine and the SDK projects.
+          $props = ([xml](Get-Content -Raw src/MsvcToolset.props)).Project.PropertyGroup
+          $toolset = $props.PlatformToolset
+          $version = $props.VCToolsVersion
+          if (!(Test-Path "$vs\VC\Tools\MSVC\$version\bin\Hostx64\x64\cl.exe")) {
+            # Hosted images can replace individual compiler patch versions.
+            $version = (Get-Content -Raw "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.$toolset.default.txt").Trim()
+          }
+          Write-Host "Building $env:GITHUB_SHA with $toolset ($version)"
+          & "$vs\MSBuild\Current\Bin\amd64\MSBuild.exe" 'src\QUARK-ENGINE.sln' `
+            /t:Build /p:Configuration=DX11-AVX /p:Platform=x64 `
+            /p:PlatformToolset=$toolset /p:VCToolsVersion=$version `
+            /m:4 /p:CL_MPCount=4 /nologo /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          "### SHA-256 for $env:GITHUB_SHA" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          foreach ($ext in 'exe', 'pdb') {
+            $file = Get-Item "_build/_game/bin_dbg/AnomalyDX11AVX.$ext" -ErrorAction Stop
+            if (!$file.Length) { throw "Empty output: $file" }
+            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash
+            "- $($file.Name)  ``$hash``" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Upload executable and matching symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: QUARK-ENGINE-DX11-AVX-x64-${{ github.sha }}
+          path: |
+            _build/_game/bin_dbg/AnomalyDX11AVX.exe
+            _build/_game/bin_dbg/AnomalyDX11AVX.pdb
+          if-no-files-found: error
+          retention-days: 14
